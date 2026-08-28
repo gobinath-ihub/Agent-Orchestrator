@@ -1,0 +1,176 @@
+import { agentService } from "../registry/agents";
+import { taskEngine, CreateTaskOptions } from "../core/tasks";
+import { workflowEngine, WorkflowTemplate } from "../core/workflows";
+import { agentRouter } from "../factory/router";
+import { dynamicAgentFactory } from "../factory/builder";
+import { eventEngine } from "../core/execution/events";
+import { governanceService } from "../governance";
+import { ceoAgent } from "../core/orchestrator/ceo";
+
+import { db } from "../storage/db";
+import { goals, tasks, workflows, agents, executions, events as eventsTable, projects, missions } from "../storage/schema";
+import { eq } from "drizzle-orm";
+import { randomUUID } from "crypto";
+
+export class OrchestrationAPI {
+  // Projects
+  async createProject(name: string) {
+    const id = randomUUID();
+    const now = new Date();
+    await db.insert(projects).values({ id, name, createdAt: now, updatedAt: now });
+
+    const existingCeos = await db.select().from(agents).where(
+      require("drizzle-orm").and(
+        require("drizzle-orm").eq(agents.projectId, id),
+        require("drizzle-orm").eq(agents.isDefault, true)
+      )
+    );
+
+    if (existingCeos.length === 0) {
+      await agentService.createAgent({
+        projectId: id,
+        name: "CEO",
+        role: "Chief Executive Orchestrator",
+        type: "orchestrator",
+        isDefault: true,
+        adapterType: "nvidia",
+        status: "ready",
+        capabilities: ["orchestration", "planning"]
+      });
+    }
+
+    return { id, name };
+  }
+
+  async getProjects() {
+    return db.select().from(projects).all();
+  }
+
+  async deleteProject(id: string) {
+    await db.delete(projects).where(eq(projects.id, id));
+    await db.delete(agents).where(eq(agents.projectId, id));
+    await db.delete(missions).where(eq(missions.projectId, id));
+    await db.delete(goals).where(eq(goals.projectId, id));
+    await db.delete(workflows).where(eq(workflows.projectId, id));
+    await db.delete(tasks).where(eq(tasks.projectId, id));
+    await db.delete(executions).where(eq(executions.projectId, id));
+    await db.delete(eventsTable).where(eq(eventsTable.projectId, id));
+  }
+
+  // Missions
+  async createMission(projectId: string, description: string) {
+    const id = randomUUID();
+    await db.insert(missions).values({ id, projectId, description, createdAt: new Date(), updatedAt: new Date() });
+    return { id, projectId, description };
+  }
+
+  async getMissions(projectId: string) {
+    return db.select().from(missions).where(eq(missions.projectId, projectId)).all();
+  }
+
+  // Goal & Workflow Planning
+  async planGoal(goalDescription: string, projectId?: string, missionId?: string) {
+    const workflowTemplate = await ceoAgent.planGoal(goalDescription, projectId, missionId);
+    return workflowTemplate;
+  }
+
+  async executePlan(workflowTemplate: WorkflowTemplate) {
+    const workflow = await workflowEngine.startWorkflow(workflowTemplate);
+    return workflow;
+  }
+
+  // Agent Management
+  async registerAgent(data: any, projectId?: string) {
+    if (projectId) data.projectId = projectId;
+    return agentService.createAgent(data);
+  }
+
+  async getAgent(id: string) {
+    return agentService.getAgent(id);
+  }
+
+  // Tasks
+  async createTask(data: CreateTaskOptions, projectId?: string) {
+    const taskData = projectId ? { ...data, projectId } : data;
+    const task = await taskEngine.createTask(taskData as any);
+    await eventEngine.publish({ type: "TASK_CREATED", payload: { taskId: task.id, title: task.title } });
+
+    if (task.status === "pending") {
+      await eventEngine.publish({ type: "CAPABILITY_REQUIRED", payload: { taskId: task.id, capabilities: data.requiredCapabilities || [] } });
+      
+      // Find an agent
+      let agentId = await agentRouter.routeTask(data.requiredCapabilities || []);
+      if (!agentId) {
+        await eventEngine.publish({ type: "AGENT_MATCH_NOT_FOUND", payload: { taskId: task.id } });
+        await eventEngine.publish({ type: "AGENT_CREATION_REQUESTED", payload: { taskId: task.id, capabilities: data.requiredCapabilities || [] } });
+        
+        const newAgent = await dynamicAgentFactory.createAgentForCapabilities(data.requiredCapabilities || [], data.description || task.title);
+        agentId = newAgent.id;
+        
+        await eventEngine.publish({ type: "DYNAMIC_AGENT_CREATED", payload: { agentId, name: newAgent.name, role: newAgent.role } });
+      } else {
+        await eventEngine.publish({ type: "AGENT_SELECTED", payload: { taskId: task.id, agentId } });
+      }
+
+      await taskEngine.assignTask(task.id, agentId);
+      await eventEngine.publish({
+        type: "TASK_ASSIGNED",
+        payload: { taskId: task.id, agentId }
+      });
+    }
+    return task;
+  }
+
+  async getTask(id: string) {
+    return taskEngine.getTask(id);
+  }
+
+  async getAllTasks(projectId?: string) {
+    if (projectId) {
+      return db.select().from(tasks).where(eq(tasks.projectId, projectId)).all();
+    }
+    return db.select().from(tasks).all();
+  }
+
+  async getGoals(projectId?: string) {
+    if (projectId) {
+      return db.select().from(goals).where(eq(goals.projectId, projectId)).all();
+    }
+    return db.select().from(goals).all();
+  }
+
+  async getWorkflows(projectId?: string) {
+    if (projectId) {
+      return db.select().from(workflows).where(eq(workflows.projectId, projectId)).all();
+    }
+    return db.select().from(workflows).all();
+  }
+
+  async getAllAgents(projectId?: string) {
+    if (projectId) {
+      return db.select().from(agents).where(eq(agents.projectId, projectId)).all();
+    }
+    return db.select().from(agents).all();
+  }
+
+  async getEvents(projectId?: string) {
+    if (projectId) {
+      return db.select().from(eventsTable).where(eq(eventsTable.projectId, projectId)).orderBy(eventsTable.createdAt).all();
+    }
+    return db.select().from(eventsTable).orderBy(eventsTable.createdAt).all();
+  }
+
+  async getExecutions(projectId?: string) {
+    if (projectId) {
+      return db.select().from(executions).where(eq(executions.projectId, projectId)).all();
+    }
+    return db.select().from(executions).all();
+  }
+
+  // Governance
+  async approveEscalation(agentId: string, taskId: string | undefined, approved: boolean) {
+    await governanceService.resolveEscalation(agentId, taskId, approved);
+  }
+}
+
+export const api = new OrchestrationAPI();
