@@ -8,12 +8,12 @@ export class NVIDIAProvider implements LLMProvider {
     return !!process.env.NVIDIA_API_KEY;
   }
 
-  async analyzeGoal(projectContext: string, missionContext: string, goalDescription: string): Promise<LLMPlanOutput> {
-    if (!this.isConfigured()) {
-      throw new Error("NVIDIA_API_KEY is missing. Please configure your environment variables.");
-    }
+  async analyzeGoal(projectContext: string, missionContext: string, goalDescription: string, apiKeyOverride?: string): Promise<LLMPlanOutput> {
+    const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
 
-    const apiKey = process.env.NVIDIA_API_KEY;
+    if (!apiKey) {
+      throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
+    }
     const model = process.env.NVIDIA_MODEL || "meta/llama-3.1-405b-instruct";
     const csuiteContext = CSUITE_REGISTRY.map(c => `- ${c.role} (${c.name}): ${c.description} [Capabilities: ${c.capabilities.join(', ')}]`).join('\n');
     

@@ -137,6 +137,7 @@ app.post('/api/plan', async (req, res) => {
     const plan = await api.planGoal(description, projectId, missionId);
     res.json(plan);
   } catch (error: any) {
+    console.error("Error in /api/plan:", error);
     res.status(500).json({ error: error.message });
   }
 });
@@ -201,6 +202,17 @@ app.get('/api/agents', async (req, res) => {
     const { projectId } = req.query;
     const agents = await api.getAllAgents(projectId as string | undefined);
     res.json(agents);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/agents/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = req.body;
+    const updated = await api.updateAgent(id, data);
+    res.json(updated);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

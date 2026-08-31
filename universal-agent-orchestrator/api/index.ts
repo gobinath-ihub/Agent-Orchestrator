@@ -89,6 +89,10 @@ export class OrchestrationAPI {
     return agentService.getAgent(id);
   }
 
+  async updateAgent(id: string, data: any) {
+    return agentService.updateAgent(id, data);
+  }
+
   // Tasks
   async createTask(data: CreateTaskOptions, projectId?: string) {
     const taskData = projectId ? { ...data, projectId } : data;

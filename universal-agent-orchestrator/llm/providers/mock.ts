@@ -8,7 +8,7 @@ export class MockProvider implements LLMProvider {
     return true; // Mock is always configured
   }
 
-  async analyzeGoal(projectContext: string, missionContext: string, goalDescription: string): Promise<LLMPlanOutput> {
+  async analyzeGoal(projectContext: string, missionContext: string, goalDescription: string, apiKey?: string): Promise<LLMPlanOutput> {
     // Simulate network delay and processing time
     await new Promise(resolve => setTimeout(resolve, 1500));
     

@@ -27,8 +27,8 @@ export default function GoalSetup({ onNext }: { onNext: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-background">
       <div className="max-w-xl w-full p-8 bg-card border border-border rounded-xl shadow-lg">
-        <h1 className="text-2xl font-bold text-foreground mb-2 text-center">What would you like the C-Suite to accomplish?</h1>
-        <p className="text-muted-foreground mb-8 text-center">Define a specific orchestration goal for your mission.</p>
+        <h1 className="text-2xl font-bold text-foreground mb-2 text-center">What would you like the CEO to accomplish?</h1>
+        <p className="text-muted-foreground mb-8 text-center">Describe the task or objective you want the CEO to orchestrate.</p>
         
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
@@ -37,7 +37,7 @@ export default function GoalSetup({ onNext }: { onNext: () => void }) {
               autoComplete="off"
               value={description}
               onChange={(e) => setDescription(e.target.value)}
-              placeholder="e.g. Design a responsive landing page and a dashboard layout."
+              placeholder="e.g. Analyze the requirements and create an execution plan by selecting the appropriate C-Suite executives and assigning them the necessary tasks."
               className="w-full bg-background border border-border rounded-lg px-4 py-3 text-foreground focus:ring-2 focus:ring-primary outline-none transition-all min-h-[120px]"
               autoFocus
             />
@@ -48,7 +48,7 @@ export default function GoalSetup({ onNext }: { onNext: () => void }) {
             disabled={!description || loading}
             className="w-full bg-primary text-primary-foreground py-3 rounded-lg font-medium hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
           >
-            {loading ? 'Preparing...' : 'Analyze Goal'}
+            {loading ? 'Preparing...' : 'Give Task to CEO'}
           </button>
         </form>
       </div>

@@ -3,7 +3,7 @@ import { eventEngine } from "../execution/events";
 import { WorkflowTemplate } from "../workflows";
 import { capabilityRegistry } from "../../registry/capabilities";
 import { db } from "../../storage/db";
-import { goals, projects, missions } from "../../storage/schema";
+import { goals, projects, missions, agents } from "../../storage/schema";
 import { eq } from "drizzle-orm";
 import { dynamicAgentFactory } from "../../factory/builder";
 import { agentRouter } from "../../factory/router";
@@ -50,11 +50,20 @@ export class CEOAgent {
 
     const provider = llmFactory.getProvider("nvidia");
     
-    if (!provider.isConfigured()) {
-      throw new Error("NVIDIA_API_KEY is missing. Please configure your environment variables to use the NVIDIA LLM Provider.");
+    let apiKey;
+    const ceoRecord = await db.select().from(agents).where(eq(agents.isDefault, true)).get();
+    if (ceoRecord && ceoRecord.adapterConfig) {
+      try {
+        const cfg = JSON.parse(ceoRecord.adapterConfig);
+        apiKey = cfg.apiKey;
+      } catch (e) {}
     }
 
-    const plan = await provider.analyzeGoal(projectContext, missionContext, goalDescription);
+    if (!apiKey && !provider.isConfigured()) {
+      throw new Error("NVIDIA_API_KEY is missing. Please configure it in the Agents tab or environment variables.");
+    }
+
+    const plan = await provider.analyzeGoal(projectContext, missionContext, goalDescription, apiKey);
     
     await eventEngine.publish({
       type: "PLAN_CREATED",
@@ -64,57 +73,25 @@ export class CEOAgent {
     const allTasks: any[] = [];
     const executivesList: any[] = [];
 
-    // Provision C-Suite agents
-    const provisionedAgents = new Map<string, string>(); // role to ID
-    
+    // For now, the user requested to ONLY use the CEO and not assign any other agents.
+    const ceoId = ceoRecord?.id || "ceo-default-id";
+
+    executivesList.push({
+      name: "CEO",
+      role: "Chief Executive Orchestrator",
+      capabilities: ["orchestration", "management", "strategy"],
+      reason: "Executing tasks directly without delegating to C-Suite (per user request).",
+      id: ceoId
+    });
+
+    // Flatten all tasks and assign them directly to the CEO
     for (const exec of plan.selectedExecutives || []) {
-      const csuiteDef = getCSuiteRole(exec.role);
-      
-      // If the LLM returned an invalid role, map to COO as fallback
-      const finalRole = csuiteDef ? csuiteDef.role : "COO";
-      const finalDef = getCSuiteRole(finalRole)!;
-
-      // Check if we can route to an existing agent in this project with this role
-      // We need to look up by role and project
-      let agentId = "";
-      const existingAgents = await agentService.listAgents();
-      const existingInProject = existingAgents.find((a: any) => a.projectId === projectId && a.role === finalDef.name);
-
-      if (existingInProject) {
-        agentId = existingInProject.id;
-      } else {
-        // Create the C-Suite executive for this project
-        const newAgent = await agentService.createAgent({
-          projectId: projectId || undefined,
-          name: finalRole,
-          role: finalDef.name,
-          type: "executive",
-          isDefault: false,
-          adapterType: "claude",
-          status: "ready",
-          systemInstructions: finalDef.description,
-          capabilities: finalDef.capabilities
-        });
-        agentId = newAgent.id;
-      }
-      
-      provisionedAgents.set(finalRole, agentId);
-      
-      executivesList.push({
-        name: finalRole,
-        role: finalDef.name,
-        capabilities: finalDef.capabilities,
-        reason: exec.reason,
-        id: agentId
-      });
-
-      // Flatten tasks
       if (exec.tasks) {
         for (const task of exec.tasks) {
           allTasks.push({
             ...task,
-            assignedAgent: finalRole,
-            assigneeAgentId: agentId
+            assignedAgent: "CEO",
+            assigneeAgentId: ceoId
           });
           
           // Register capabilities if any

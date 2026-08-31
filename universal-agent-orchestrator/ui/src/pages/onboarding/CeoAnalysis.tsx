@@ -12,7 +12,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
     const steps = [
       "Project context loaded",
       "Mission loaded",
-      "User goal loaded",
+      "CEO task loaded",
       "Identifying required capabilities",
       "Selecting agents",
       "Creating task plan",
@@ -63,7 +63,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
   const stepsLabels = [
       "Project context loaded",
       "Mission loaded",
-      "User goal loaded",
+      "CEO task loaded",
       "Identifying required capabilities",
       "Selecting agents",
       "Creating task plan",
@@ -75,7 +75,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
       <div className="max-w-md w-full p-8 bg-card border border-border rounded-xl shadow-lg flex flex-col items-center text-center">
         <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mb-6"></div>
         <h1 className="text-2xl font-bold text-foreground mb-4 uppercase tracking-widest text-primary">CEO ANALYZING</h1>
-        <p className="text-muted-foreground mb-8">Analyzing user goal and preparing orchestration plan.</p>
+        <p className="text-muted-foreground mb-8">Analyzing complete context and preparing orchestration plan.</p>
         
         {error ? (
           <div className="w-full p-4 mb-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-left">
