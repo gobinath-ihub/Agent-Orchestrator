@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { apiClient } from '../services/api';
 import { ReactFlow, Controls, Background } from '@xyflow/react';
 import type { Node, Edge } from '@xyflow/react';
+import { useNavigate } from 'react-router-dom';
 import '@xyflow/react/dist/style.css';
 import { useOnboarding } from '../context/OnboardingContext';
 export default function Dashboard() {
@@ -14,6 +15,7 @@ export default function Dashboard() {
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
   const { project, mission, goal } = useOnboarding();
+  const navigate = useNavigate();
 
   const loadData = async () => {
     try {
@@ -29,127 +31,83 @@ export default function Dashboard() {
       setTasks(t);
       setEvents(e);
       
-      const defaultCeo = a.find((agent: any) => agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Orchestrator'));
+      const defaultCeo = a.find((agent: any) => agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Officer'));
       
       const newNodes: Node[] = [];
       const newEdges: Edge[] = [];
+      const provisionedAgents = new Map();
 
-      if (defaultCeo) {
-        newNodes.push({ id: 'start', position: { x: 250, y: 0 }, data: { label: 'USER GOAL' }, type: 'input' });
+        if (defaultCeo) {
+          const ceoLabel = (
+            <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64">
+              <div className="w-10 h-10 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent relative shrink-0">
+                {defaultCeo.name.substring(0, 3)}
+                <span className="absolute bottom-0 right-0 w-3 h-3 bg-success rounded-full border-2 border-surface-white"></span>
+              </div>
+              <div className="overflow-hidden">
+                 <div className="text-dark-text font-bold text-sm truncate">{defaultCeo.name}</div>
+                 <div className="text-secondary-text text-xs truncate">{defaultCeo.role}</div>
+              </div>
+            </div>
+          );
+
         newNodes.push({ 
           id: 'ceo', 
-          position: { x: 250, y: 100 }, 
-          data: { label: `${defaultCeo.name}\n${defaultCeo.role}` }, 
-          style: { backgroundColor: '#8b5cf6', color: 'white', fontWeight: 'bold', padding: '10px', borderRadius: '8px', textAlign: 'center' } 
+          position: { x: 250 - 128, y: 0 }, // centering w-64 (256px)
+          data: { label: ceoLabel }, 
+          style: { padding: 0, border: 'none', background: 'transparent' }
         });
-        newEdges.push({ id: 'e-start-ceo', source: 'start', target: 'ceo', animated: true });
       } else {
         // Fallback if no CEO is loaded yet but we want to show the generic graph root
-        newNodes.push({ id: 'start', position: { x: 250, y: 0 }, data: { label: 'USER GOAL' }, type: 'input' });
-        newNodes.push({ id: 'ceo', position: { x: 250, y: 100 }, data: { label: 'CEO / ORCHESTRATOR' }, style: { backgroundColor: '#8b5cf6', color: 'white', fontWeight: 'bold', padding: '10px', borderRadius: '8px', textAlign: 'center' } });
-        newEdges.push({ id: 'e-start-ceo', source: 'start', target: 'ceo', animated: true });
+        newNodes.push({ id: 'ceo', position: { x: 250 - 100, y: 0 }, data: { label: 'CEO / ORCHESTRATOR' }, style: { backgroundColor: 'var(--color-brand-blue)', color: 'white', fontWeight: 'bold', padding: '10px', borderRadius: '12px', textAlign: 'center', width: 200 } });
       }
 
       // Build DAG for the latest workflow
       if (t.length > 0) {
-        // Find tasks for the most recent goal
-        const sortedGoals = [...g].sort((a: any, b: any) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime());
-        const recentGoalId = sortedGoals[sortedGoals.length - 1]?.id;
-        const relevantTasks = t.filter((task: any) => task.goalId === recentGoalId);
+        // Find tasks generated in the latest orchestration run (within 60s of the newest task)
+        const sortedTasks = [...t].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
+        const latestTime = new Date(sortedTasks[0].createdAt || 0).getTime();
+        const latestTasks = sortedTasks.filter(task => Math.abs(latestTime - new Date(task.createdAt || 0).getTime()) < 60000);
         
-        let xOffset = 100;
-        
-        // Find unique executives assigned to these tasks
-        const uniqueExecutives = new Map<string, any>();
-        relevantTasks.forEach((t: any) => {
-          if (t.assigneeAgentId) {
-            const exec = a.find((agent: any) => agent.id === t.assigneeAgentId);
-            if (exec && !uniqueExecutives.has(exec.id)) {
-              uniqueExecutives.set(exec.id, exec);
-            }
-          }
-        });
+        const activeAgentIds = new Set(latestTasks.map(task => task.assigneeAgentId));
 
-        // Add executive nodes
-        Array.from(uniqueExecutives.values()).forEach((exec: any) => {
+        // Filter out CEO, and ONLY show agents actively assigned to this latest batch of tasks
+        const projectExecutives = a.filter((agent: any) => agent.id !== defaultCeo?.id && activeAgentIds.has(agent.id));
+        
+        const totalExecs = projectExecutives.length;
+        const spacing = 300;
+        const startX = 250 - ((totalExecs - 1) * spacing) / 2;
+
+        projectExecutives.forEach((exec: any, index: number) => {
+          const execXOffset = startX + (index * spacing);
+          
+          const label = (
+            <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64 hover:border-brand-blue transition-colors">
+              <div className="w-10 h-10 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent relative shrink-0">
+                {exec.name.substring(0, 3)}
+                <span className="absolute bottom-0 right-0 w-3 h-3 bg-success rounded-full border-2 border-surface-white"></span>
+              </div>
+              <div className="overflow-hidden">
+                 <div className="text-dark-text font-bold text-sm truncate">{exec.name}</div>
+                 <div className="text-secondary-text text-xs truncate">{exec.role}</div>
+              </div>
+            </div>
+          );
+
           newNodes.push({
             id: exec.id,
-            position: { x: xOffset, y: 250 },
-            data: { label: `${exec.name}\n${exec.role}` },
-            style: { backgroundColor: '#475569', color: 'white', padding: '10px', borderRadius: '8px', textAlign: 'center' }
+            position: { x: execXOffset - 128, y: 150 },
+            data: { label },
+            style: { padding: 0, border: 'none', background: 'transparent' }
           });
-          newEdges.push({ id: `e-ceo-${exec.id}`, source: 'ceo', target: exec.id, animated: true });
-          xOffset += 300;
+          newEdges.push({ 
+            id: `e-ceo-${exec.id}`, 
+            source: 'ceo', 
+            target: exec.id, 
+            animated: true, 
+            style: { stroke: '#a0aec0', strokeWidth: 1.5 } 
+          });
         });
-
-        // Add task nodes and connect to their respective executives
-        let taskYOffset = 400;
-        const executiveTaskXOffsets: Record<string, number> = {};
-        
-        Array.from(uniqueExecutives.values()).forEach((exec: any, index: number) => {
-           executiveTaskXOffsets[exec.id] = 100 + (index * 300);
-        });
-
-        relevantTasks.forEach((task: any, index: number) => {
-          let color = '#ccc';
-          if (task.status === 'completed') color = '#22c55e';
-          if (task.status === 'running' || task.status === 'in_progress') color = '#3b82f6';
-          if (task.status === 'blocked' || task.status === 'pending') color = '#eab308';
-          if (task.status === 'failed') color = '#ef4444';
-
-          const exId = task.assigneeAgentId;
-          const xPos = exId && executiveTaskXOffsets[exId] ? executiveTaskXOffsets[exId] : 250;
-
-          newNodes.push({
-            id: task.id,
-            position: { x: xPos, y: taskYOffset },
-            data: { label: `${task.title}\n${task.status.toUpperCase()}` },
-            style: { border: `2px solid ${color}`, borderRadius: '8px', padding: '10px', textAlign: 'center', backgroundColor: '#1e293b', color: '#fff', width: 250 }
-          });
-          
-          const deps = JSON.parse(task.dependencies || "[]");
-          if (deps.length === 0) {
-            // Root tasks connect to their executive
-            if (exId) {
-               newEdges.push({ id: `e-${exId}-${task.id}`, source: exId, target: task.id, animated: task.status === 'running' || task.status === 'pending' });
-            } else {
-               newEdges.push({ id: `e-ceo-${task.id}`, source: 'ceo', target: task.id, animated: task.status === 'running' || task.status === 'pending' });
-            }
-          } else {
-            // Dependent tasks connect to their dependencies
-            deps.forEach((dep: string) => {
-              newEdges.push({ id: `e-${dep}-${task.id}`, source: dep, target: task.id, animated: task.status === 'running' || task.status === 'pending' });
-            });
-          }
-          
-          if (executiveTaskXOffsets[exId]) {
-             taskYOffset += 120;
-          } else {
-             taskYOffset += 120;
-          }
-        });
-
-        const allComplete = relevantTasks.length > 0 && relevantTasks.every((t: any) => t.status === 'completed');
-        if (allComplete) {
-           newNodes.push({
-            id: 'end',
-            position: { x: 400, y: taskYOffset + 50 },
-            data: { label: 'COMPLETE' },
-            type: 'output',
-            style: { backgroundColor: '#22c55e', color: 'white', fontWeight: 'bold' }
-          });
-          
-          // Connect leaves to end
-          relevantTasks.forEach((task: any) => {
-            const isDependencyForAnyone = relevantTasks.some((otherTask: any) => {
-               const otherDeps = JSON.parse(otherTask.dependencies || "[]");
-               return otherDeps.includes(task.id);
-            });
-            if (!isDependencyForAnyone) {
-               newEdges.push({ id: `e-${task.id}-end`, source: task.id, target: 'end' });
-            }
-          });
-        }
       }
 
       setNodes(newNodes);
@@ -180,6 +138,16 @@ export default function Dashboard() {
       alert("Failed to orchestrate goal: " + err.message);
     } finally {
       setIsOrchestrating(false);
+    }
+  };
+
+  const onNodeClick = (_: React.MouseEvent, node: Node) => {
+    // Only navigate if it's an executive node (not 'start' or 'ceo' if it's generic, though 'ceo' now has the real ID if available)
+    // Wait, in loadData, 'ceo' is the hardcoded ID for the CEO node. 
+    // We can get the real CEO ID from the agents list.
+    const realAgent = agents.find(a => a.id === node.id || (node.id === 'ceo' && a.isDefault));
+    if (realAgent) {
+      navigate(`/workspace/${realAgent.id}`);
     }
   };
 
@@ -238,11 +206,13 @@ export default function Dashboard() {
         <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
           <div>
             <h2 className="text-xl font-bold text-primary">{project?.name || 'Active Project'}</h2>
-            <p className="text-muted-foreground mt-1">Mission: {mission?.description || 'N/A'}</p>
+            <p className="text-muted-foreground mt-1">Mission: {mission?.description || 'Build an intelligent agentic orchestration platform.'}</p>
           </div>
           <div className="bg-muted/50 border border-border p-3 rounded-lg max-w-sm">
             <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Current Goal</span>
-            <p className="font-medium mt-1">{goal || 'N/A'}</p>
+            <p className="font-medium mt-1">
+              {goals.length > 0 ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).pop()?.description : (goal || 'N/A')}
+            </p>
           </div>
         </div>
       </div>
@@ -254,8 +224,8 @@ export default function Dashboard() {
              <h2 className="font-semibold text-lg">Current Workflow</h2>
            </div>
            <div className="flex-1">
-             <ReactFlow nodes={nodes} edges={edges} fitView>
-               <Background color="#334155" gap={16} />
+             <ReactFlow nodes={nodes} edges={edges} onNodeClick={onNodeClick} fitView>
+               <Background color="#cbd5e1" gap={16} />
                <Controls />
              </ReactFlow>
            </div>
@@ -270,6 +240,7 @@ export default function Dashboard() {
                // Determine event category and color
                let colorClass = "bg-primary";
                if (event.type.startsWith("GOAL_")) colorClass = "bg-purple-500";
+               else if (event.type === "ORCHESTRATION_FAILED" || event.type.includes("ERROR") || event.type.includes("FAILED")) colorClass = "bg-red-500";
                else if (event.type.startsWith("CEO_") || event.type === "PLAN_CREATED" || event.type === "CAPABILITIES_IDENTIFIED" || event.type.includes("AGENT_CREATION") || event.type === "AGENT_MATCH_NOT_FOUND" || event.type.includes("DYNAMIC_AGENT")) colorClass = "bg-indigo-500";
                else if (event.type.startsWith("TASK_") || event.type.startsWith("AGENT_") || event.type === "TOOL_CALLED") colorClass = "bg-blue-500";
                else if (event.type.startsWith("WORKFLOW_") || event.type.includes("DEPENDENCY")) colorClass = "bg-green-500";

@@ -1,4 +1,5 @@
 import { useEffect, useState } from 'react';
+import { useNavigate, Link } from 'react-router-dom';
 import { apiClient } from '../services/api';
 import { useOnboarding } from '../context/OnboardingContext';
 
@@ -6,6 +7,7 @@ export default function Tasks() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
   const { project } = useOnboarding();
+  const navigate = useNavigate();
 
   useEffect(() => {
     const load = async () => {
@@ -19,8 +21,8 @@ export default function Tasks() {
     return () => clearInterval(int);
   }, [project?.id]);
 
-  const getAgentName = (id: string) => {
-    return agents.find(a => a.id === id)?.name || 'Unassigned';
+  const getAgent = (id: string) => {
+    return agents.find(a => a.id === id);
   };
 
   return (
@@ -38,9 +40,29 @@ export default function Tasks() {
           </thead>
           <tbody className="divide-y divide-border">
             {tasks.map(task => (
-              <tr key={task.id} className="hover:bg-muted/20 transition-colors">
-                <td className="p-4 font-medium">{task.title}</td>
-                <td className="p-4 text-muted-foreground">{getAgentName(task.assigneeAgentId)}</td>
+              <tr key={task.id} onClick={() => navigate(`/tasks/${task.id}`)} className="hover:bg-muted/20 transition-colors cursor-pointer group">
+                <td className="p-4 font-medium group-hover:text-primary transition-colors">{task.title}</td>
+                <td className="p-4">
+                  {(() => {
+                    const agent = task.assigneeAgentId ? getAgent(task.assigneeAgentId) : null;
+                    if (agent) {
+                      return (
+                        <Link to={`/workspace/${agent.id}`} className="inline-flex items-center hover:bg-muted/30 p-1.5 -ml-1.5 rounded-lg transition-colors group/agent" onClick={(e) => e.stopPropagation()}>
+                          <div className="w-6 h-6 mr-3 rounded-full bg-lavender-accent flex items-center justify-center text-[10px] font-bold border border-lavender-accent text-brand-blue relative shrink-0">
+                            {agent.name.substring(0,2)}
+                            {agent.status === 'working' ? (
+                              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-success animate-pulse border border-surface-white"></span>
+                            ) : (
+                              <span className="absolute -bottom-0.5 -right-0.5 w-2 h-2 rounded-full bg-tertiary-text border border-surface-white"></span>
+                            )}
+                          </div>
+                          <span className="font-medium text-muted-foreground group-hover/agent:text-primary transition-colors">{agent.name}</span>
+                        </Link>
+                      );
+                    }
+                    return <span className="text-muted-foreground">Unassigned</span>;
+                  })()}
+                </td>
                 <td className="p-4">
                   <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
                     task.status === 'completed' ? 'bg-success/10 text-success border-success/20' : 

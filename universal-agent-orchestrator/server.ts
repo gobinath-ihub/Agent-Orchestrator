@@ -22,7 +22,7 @@ async function migrateExistingProjects() {
     const allProjects = await api.getProjects();
     for (const project of allProjects) {
       const existingCeos = await api.getAllAgents(project.id).then(agents => 
-        agents.filter(a => a.isDefault === true || (a.name === 'CEO' && a.role === 'Chief Executive Orchestrator'))
+        agents.filter(a => a.isDefault === true || (a.name === 'CEO' && a.role === 'Chief Executive Officer'))
       );
       
       if (existingCeos.length === 0) {
@@ -32,7 +32,7 @@ async function migrateExistingProjects() {
         await require("./registry/agents").agentService.createAgent({
           projectId: project.id,
           name: "CEO",
-          role: "Chief Executive Orchestrator",
+          role: "Chief Executive Officer",
           type: "orchestrator",
           isDefault: true,
           adapterType: "nvidia",
@@ -201,6 +201,40 @@ app.get('/api/agents', async (req, res) => {
     const { projectId } = req.query;
     const agents = await api.getAllAgents(projectId as string | undefined);
     res.json(agents);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.put('/api/agents/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const data = req.body;
+    const updated = await api.updateAgent(id, data);
+    res.json(updated);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/agents/:id/chat', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { message } = req.body;
+    if (!message) return res.status(400).json({ error: "message is required" });
+    
+    const agent = await api.getAgent(id);
+    if (!agent) return res.status(404).json({ error: "Agent not found" });
+
+    try {
+      const provider = llmFactory.getProvider(agent.adapterType || "mock");
+      const systemPrompt = `You are ${agent.name}, the ${agent.role} of the project. \nYour instructions: ${agent.systemInstructions || ''}\nRespond to the user's message concisely in character.`;
+      const reply = await provider.generateResponse(systemPrompt, message);
+      res.json({ reply });
+    } catch (e: any) {
+      console.warn("LLM generation failed, falling back to mock reply:", e.message);
+      res.json({ reply: `[Mock] I have received your message: "${message}". I will process this immediately.` });
+    }
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }

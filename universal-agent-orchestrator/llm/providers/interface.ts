@@ -1,20 +1,26 @@
 export interface LLMPlanOutput {
-  analysis?: string;
-  selectedExecutives: {
-    role: string;
+  analysis: string;
+  requiredExpertise: string[];
+  agentRecommendations: {
+    agentRole: string;
+    classification: string;
     reason: string;
-    tasks: {
-      id: string;
-      title: string;
-      description: string;
-      requiredCapabilities: string[];
-      dependencies: string[];
-    }[];
+  }[];
+  selectedAgents: string[];
+  tasks: {
+    id: string;
+    title: string;
+    description: string;
+    assignedAgent: string;
+    requiredCapabilities?: string[];
+    dependencies?: string[];
+    priority?: string;
+    expectedOutput?: string;
   }[];
 }
 
 export interface LLMProvider {
   name: string;
   isConfigured(): boolean;
-  analyzeGoal(projectContext: string, missionContext: string, goalDescription: string): Promise<LLMPlanOutput>;
+  analyzeGoal(projectContext: string, missionContext: string, goalDescription: string, apiKey?: string): Promise<LLMPlanOutput>;
 }

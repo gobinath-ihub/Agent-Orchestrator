@@ -61,13 +61,13 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
   }, []);
 
   const stepsLabels = [
-      "Project context loaded",
-      "Mission loaded",
-      "User goal loaded",
-      "Identifying required capabilities",
-      "Selecting agents",
-      "Creating task plan",
-      "Assigning tasks"
+    "Project context loaded",
+    "Mission loaded",
+    "User goal loaded",
+    "Identifying required capabilities",
+    "Selecting agents",
+    "Creating task plan",
+    "Assigning tasks"
   ];
 
   return (

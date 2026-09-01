@@ -1,22 +1,42 @@
+@import url('https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&display=swap');
 @import "tailwindcss";
 
 @theme {
-  --color-background: hsl(222 47% 11%);
-  --color-foreground: hsl(210 40% 98%);
-  --color-card: hsl(222 47% 11%);
-  --color-card-foreground: hsl(210 40% 98%);
-  --color-primary: hsl(210 40% 98%);
-  --color-primary-foreground: hsl(222.2 47.4% 11.2%);
-  --color-muted: hsl(217.2 32.6% 17.5%);
-  --color-muted-foreground: hsl(215 20.2% 65.1%);
-  --color-border: hsl(217.2 32.6% 17.5%);
-  --color-success: hsl(142 76% 36%);
-  --color-warning: hsl(38 92% 50%);
-  --color-danger: hsl(0 84% 60%);
+  --color-surface-white: #ffffff;
+  --color-brand-blue: #064ee3;
+  --color-lavender-accent: #dee3ff;
+  --color-light-blue-surface: #edf5ff;
+  --color-page-background: #f5faff;
+  --color-dark-text: #242424;
+  --color-primary-text: #000000;
+  --color-secondary-text: #606060;
+  --color-tertiary-text: #828282;
+  --color-border-subtle: #e5e5e5;
+  
+  /* Fallbacks for existing standard classes if any, though we'll refactor components */
+  --color-background: var(--color-page-background);
+  --color-foreground: var(--color-primary-text);
+  --color-card: var(--color-surface-white);
+  --color-primary: var(--color-brand-blue);
+  --color-muted: var(--color-light-blue-surface);
+  --color-muted-foreground: var(--color-secondary-text);
+  --color-border: var(--color-border-subtle);
+  
+  --font-sans: 'Poppins', ui-sans-serif, system-ui, sans-serif;
+  
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+  --radius-2xl: 16px;
+  --radius-3xl: 24px;
+  --radius-4xl: 32px;
+  --radius-pill: 30px;
 }
 
 @layer base {
   body {
     @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
   }
 }

@@ -8,7 +8,7 @@ export interface CSuiteRole {
 export const CSUITE_REGISTRY: CSuiteRole[] = [
   {
     role: "CEO",
-    name: "Chief Executive Orchestrator",
+    name: "Chief Executive Officer",
     description: "Central orchestrator. Analyzes goals and delegates tasks to other executives.",
     capabilities: ["orchestration", "planning"]
   },
@@ -65,6 +65,24 @@ export const CSUITE_REGISTRY: CSuiteRole[] = [
     name: "Chief Governance Officer",
     description: "Responsible for risk management, governance, and regulatory compliance.",
     capabilities: ["risk_management", "governance", "regulatory_compliance"]
+  },
+  {
+    role: "CHRO",
+    name: "Chief Human Resources Officer",
+    description: "Responsible for talent acquisition, employee training, and workforce management.",
+    capabilities: ["human_resources", "talent_acquisition", "workforce_training"]
+  },
+  {
+    role: "CLO",
+    name: "Chief Legal Officer",
+    description: "Responsible for legal strategy, regulatory compliance, and corporate governance.",
+    capabilities: ["legal_strategy", "regulatory_compliance", "corporate_governance"]
+  },
+  {
+    role: "CSO",
+    name: "Chief Strategy Officer",
+    description: "Responsible for corporate strategy, market expansion, and strategic planning.",
+    capabilities: ["corporate_strategy", "market_expansion", "strategic_planning"]
   }
 ];
 

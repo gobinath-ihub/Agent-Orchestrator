@@ -30,7 +30,7 @@ export class OrchestrationAPI {
       await agentService.createAgent({
         projectId: id,
         name: "CEO",
-        role: "Chief Executive Orchestrator",
+        role: "Chief Executive Officer",
         type: "orchestrator",
         isDefault: true,
         adapterType: "nvidia",
@@ -87,6 +87,10 @@ export class OrchestrationAPI {
 
   async getAgent(id: string) {
     return agentService.getAgent(id);
+  }
+
+  async updateAgent(id: string, data: any) {
+    return agentService.updateAgent(id, data);
   }
 
   // Tasks
