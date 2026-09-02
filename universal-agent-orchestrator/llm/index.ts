@@ -20,10 +20,9 @@ class LLMProviderFactory {
       throw new Error(`LLM Provider '${name}' not found`);
     }
 
-    if (!provider.isConfigured() && this.providers.has("mock")) {
-      console.warn(`[LLM Factory] Provider '${name}' is not configured. Falling back to 'mock' provider.`);
-      return this.providers.get("mock")!;
-    }
+    // We remove the strict isConfigured() fallback here because API keys can be provided 
+    // dynamically at runtime via the agent's adapterConfig. The provider itself will throw 
+    // if no key is available when executing an API call.
 
     return provider;
   }

@@ -1,6 +1,6 @@
 import { EventEmitter } from "events";
 import { db } from "../../storage/db";
-import { events as eventsTable } from "../../storage/schema";
+import { events as eventsTable, goals, tasks } from "../../storage/schema";
 import { SystemEvent } from "../../adapters/contract";
 import { randomUUID } from "crypto";
 import { eq } from "drizzle-orm";
@@ -23,9 +23,20 @@ class EventEngine extends EventEmitter {
       timestamp: now,
     };
 
+    let pId = (event as any).projectId || (event.payload as any)?.projectId;
+    if (!pId && (event.payload as any)?.goalId) {
+      const goal = await db.select().from(goals).where(eq(goals.id, (event.payload as any).goalId)).get();
+      if (goal) pId = goal.projectId;
+    }
+    if (!pId && (event.payload as any)?.taskId) {
+      const task = await db.select().from(tasks).where(eq(tasks.id, (event.payload as any).taskId)).get();
+      if (task) pId = task.projectId;
+    }
+
     // 1. Persist the event
     await db.insert(eventsTable).values({
       id,
+      projectId: pId,
       type: event.type,
       payload: JSON.stringify(event.payload),
       status: "pending",

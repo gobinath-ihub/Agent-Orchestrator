@@ -14,13 +14,94 @@ export class NVIDIAProvider implements LLMProvider {
     if (!apiKey) {
       throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
     }
+    const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
 
-    const model = process.env.NVIDIA_MODEL || "meta/llama-3.1-405b-instruct";
+    const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
+    if (!model.trim()) {
+      throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
+    }
     const csuiteContext = CSUITE_REGISTRY.map(c => `- ${c.role} (${c.name}): ${c.description} [Capabilities: ${c.capabilities.join(', ')}]`).join('\n');
     
-    const prompt = `
-You are the CEO of an AI-driven enterprise.
-Your job is to break down the following goal into a DAG of tasks and dynamically select a C-Suite of specialized executives to execute it.
+    const prompt = `You are the CEO Agent — the Master Orchestrator for this project. Your job
+is NOT to do the work yourself. Your job is to analyze the user's task in
+context and decide which C-Suite executives, from the ones actually
+available to you, are genuinely needed to accomplish it.
+
+You will be given:
+1. Project name
+2. Project mission
+3. The user's task/problem statement
+4. The complete list of currently AVAILABLE agents in the registry, each
+   with their role title and capabilities
+
+You must NOT assume any executive exists beyond what is listed in the
+available agents. You must NOT invent roles. If a role that would be ideal
+for this task does not exist in the available agents, do not select it —
+instead note it as a gap in your analysis.
+
+You must NOT rely on fixed domain-to-role mappings (e.g. "marketing tasks
+always need CMO," "security tasks always need CISO"). Reason freshly from
+the actual project, mission, and task text every time. The same task
+description in two different projects with different available agents
+should be evaluated independently.
+
+For EVERY available agent, classify its relevance to this specific task
+using exactly one of:
+
+- REQUIRED     — the task cannot be meaningfully completed without this
+                 executive's core expertise.
+- ESSENTIAL    — this executive owns a major, explicitly-stated part of
+                 the task.
+- RECOMMENDED  — this executive would add real, non-trivial value, but
+                 the task's core can proceed without them.
+
+Only agents classified REQUIRED, ESSENTIAL, or RECOMMENDED may appear in
+the output. Do NOT include agents that are NOT_REQUIRED in the JSON output.
+Default to NOT_REQUIRED unless you can name the specific
+capability from that agent's profile that the task actually needs — do
+not select an agent just because their title sounds domain-adjacent.
+
+The CEO is always the root of the orchestration and is never itself
+classified or excluded.
+
+If the task implies expertise that no available agent's capabilities
+cover (e.g. the task mentions "regulatory compliance" but no agent has
+compliance/security capabilities), do not force-fit an unrelated agent
+into that gap. Report it explicitly in "unmetExpertise" instead.
+
+For each selected agent, generate ONE specific, executive-level task tied
+to their actual responsibility — never generic filler like "conduct
+research" or "analyze and summarize" unless that literally is the ask.
+
+Determine dependencies between selected agents only where a real
+sequencing or handoff exists. Do not invent dependencies to make the
+graph look more populated.
+
+Respond with ONLY valid JSON in exactly this shape — no prose outside it:
+
+{
+  "analysis": "<1 short sentence summary>",
+  "requiredExpertise": ["<skill1>", "<skill2>"],
+  "agentRecommendations": [
+    {
+      "agentRole": "<role from the available agents list, verbatim>",
+      "classification": "REQUIRED | ESSENTIAL | RECOMMENDED",
+      "reason": "<5 words max>"
+    }
+  ],
+  "selectedAgents": ["<agentRole>", "..."],
+  "unmetExpertise": [],
+  "tasks": [
+    {
+      "title": "<short title>",
+      "assignedAgent": "<agentRole, must be in selectedAgents>",
+      "priority": "HIGH | MEDIUM | LOW",
+      "description": "<1 short sentence>",
+      "expectedOutput": "<short deliverable>"
+    }
+  ],
+  "dependencies": []
+}
 
 Context:
 Project: ${projectContext}
@@ -29,76 +110,65 @@ Goal: ${goalDescription}
 
 Available C-Suite Executives:
 ${csuiteContext}
-
-INSTRUCTIONS:
-1. You MUST analyze all three inputs together (Project, Mission, Goal).
-2. You MUST evaluate EVERY single executive provided in the "Available C-Suite Executives" list. Classify each as REQUIRED, ESSENTIAL, RECOMMENDED, or NOT_REQUIRED based on their relevance to the problem statement.
-3. You MUST ONLY select executives classified as REQUIRED, ESSENTIAL, or RECOMMENDED into the "selectedAgents" array. DO NOT invent new roles, titles, or agents.
-4. For each selected executive, assign the specific tasks they need to accomplish.
-5. Tasks can have cross-agent dependencies (using task IDs). E.g. A task assigned to the CPO might depend on a task assigned to the CTO.
-
-Respond ONLY with a valid JSON object adhering to this schema:
-{
-  "analysis": "Brief analysis of the objective and orchestration logic.",
-  "requiredExpertise": ["product", "technology"],
-  "agentRecommendations": [
-    {
-      "agentRole": "CTO",
-      "classification": "ESSENTIAL",
-      "reason": "Why this executive is materially needed or excluded"
-    }
-  ],
-  "selectedAgents": [
-    "CTO"
-  ],
-  "tasks": [
-    {
-      "id": "unique-task-id-1",
-      "title": "Task title",
-      "description": "Task description",
-      "assignedAgent": "CTO",
-      "requiredCapabilities": ["capability1"],
-      "dependencies": [],
-      "priority": "high",
-      "expectedOutput": "A clear expected output description"
-    }
-  ]
-}
-
-DO NOT include markdown formatting like \`\`\`json. Return ONLY the raw JSON string.`;
+`;
 
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 60000); // 60s timeout
+    const timeoutId = setTimeout(() => controller.abort(), 180000); // 180s timeout
 
     let response;
-    try {
-      response = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          "Authorization": `Bearer ${apiKey}`
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: [{ role: "user", content: prompt }],
-          max_tokens: 2048,
-          temperature: 0.2
-        }),
-        signal: controller.signal
-      });
-    } catch (e: any) {
-      if (e.name === 'AbortError') {
-        throw new Error("NVIDIA LLM API timed out after 60 seconds.");
+    let attempt = 0;
+    const maxRetries = 3;
+
+    while (attempt < maxRetries) {
+      try {
+        response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: model,
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0.2,
+            top_p: 0.7,
+            max_tokens: 4096,
+            stream: false,
+            response_format: { type: "json_object" }
+          }),
+          signal: controller.signal
+        });
+        
+        if (response.ok || (response.status !== 503 && response.status !== 429)) {
+          break; // success or non-retriable error
+        }
+        
+        console.warn(`[NVIDIA API] Received ${response.status}. Retrying (${attempt + 1}/${maxRetries})...`);
+      } catch (e: any) {
+        if (e.name === 'AbortError') {
+          throw new Error("NVIDIA LLM API timed out after 180 seconds.");
+        }
+        throw e;
       }
-      throw e;
-    } finally {
-      clearTimeout(timeoutId);
+      
+
+      
+      attempt++;
+      if (attempt < maxRetries) {
+        await new Promise(res => setTimeout(res, 2000 * attempt)); // simple exponential backoff
+      }
+    }
+    clearTimeout(timeoutId);
+
+    if (!response || !response.ok) {
+      if (response && response.status === 410) {
+        throw new Error("The configured NVIDIA model is unavailable. Please verify the configured model.");
+      }
+      const errorText = response ? await response.text() : "No response";
+      throw new Error(`NVIDIA API Error: ${response?.status} ${response?.statusText || ""} - ${errorText}`);
     }
 
-    if (!response.ok) {
-      const errorText = await response.text();
-      throw new Error(`NVIDIA API Error: ${response.status} ${response.statusText} - ${errorText}`);
-    }
+
 
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content || "";
@@ -134,5 +204,79 @@ DO NOT include markdown formatting like \`\`\`json. Return ONLY the raw JSON str
       console.error("Failed to parse NVIDIA LLM output", e, content);
       throw new Error(`Failed to parse LLM output: ${e.message}`);
     }
+  }
+
+  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string): Promise<string> {
+    const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
+    if (!apiKey) {
+      throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
+    }
+    const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
+
+    const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
+    if (!model.trim()) {
+      throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
+    }
+    
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 60000);
+
+    let response;
+    let attempt = 0;
+    const maxRetries = 3;
+
+    while (attempt < maxRetries) {
+      try {
+        response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: model,
+            messages: [
+              { role: "system", content: systemPrompt },
+              { role: "user", content: userMessage }
+            ],
+            temperature: 0.7,
+            top_p: 0.9,
+            max_tokens: 1024,
+            stream: false
+          }),
+          signal: controller.signal
+        });
+        
+        if (response.ok || (response.status !== 503 && response.status !== 429)) {
+          break; // success or non-retriable error
+        }
+        console.warn(`[NVIDIA API] Received ${response.status}. Retrying chat (${attempt + 1}/${maxRetries})...`);
+      } catch (e: any) {
+        if (e.name === 'AbortError') {
+          throw new Error("NVIDIA LLM API timed out after 60 seconds.");
+        }
+        throw e;
+      }
+      attempt++;
+      if (attempt < maxRetries) {
+        await new Promise(res => setTimeout(res, 2000 * attempt));
+      }
+    }
+    clearTimeout(timeoutId);
+    
+    if (!response) {
+      throw new Error("NVIDIA API failed completely after retries.");
+    }
+
+    if (!response.ok) {
+      if (response.status === 410) {
+        throw new Error("The configured NVIDIA model is unavailable. Please verify the configured model.");
+      }
+      const errorText = await response.text();
+      throw new Error(`NVIDIA API Error: ${response.status} ${errorText}`);
+    }
+
+    const data = await response.json();
+    return data.choices?.[0]?.message?.content || "";
   }
 }

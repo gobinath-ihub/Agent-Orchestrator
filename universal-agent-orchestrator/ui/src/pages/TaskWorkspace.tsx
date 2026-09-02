@@ -12,23 +12,30 @@ export default function TaskWorkspace() {
   const [subTasks, setSubTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState<{role: string, content: string, time: string}[]>([]);
+  const [messages, setMessages] = useState<any[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const [allAgents, allTasks] = await Promise.all([
-        apiClient.getAgents(project?.id),
-        apiClient.getTasks(project?.id)
-      ]);
       
-      const foundTask = allTasks.find((t: any) => t.id === taskId);
+      const foundTask = await apiClient.getTask(taskId!);
       setTask(foundTask);
 
       if (foundTask) {
+        const allAgents = await apiClient.getAgents(foundTask.projectId);
         const foundAgent = allAgents.find((a: any) => a.id === foundTask.assigneeAgentId || a.name === foundTask.assignedAgent);
         setAgent(foundAgent);
+        
+        if (foundAgent) {
+          const taskMessages = await apiClient.getMessages(foundAgent.id, taskId);
+          setMessages(taskMessages.map((m: any) => ({
+            role: m.sender === 'USER' ? 'user' : 'agent',
+            senderName: m.sender,
+            content: m.content,
+            time: new Date(m.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+          })));
+        }
         
         // Mock sub-tasks for UI fidelity
         setSubTasks([
@@ -46,37 +53,64 @@ export default function TaskWorkspace() {
   useEffect(() => {
     if (taskId) {
       loadData();
+      const interval = setInterval(() => {
+        if (agent && taskId) {
+          apiClient.getMessages(agent.id, taskId).then(taskMessages => {
+            setMessages(taskMessages.map((m: any) => ({
+              role: m.sender === 'USER' ? 'user' : 'agent',
+              senderName: m.sender,
+              content: m.content,
+              time: new Date(m.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+            })));
+          });
+        }
+      }, 5000);
+      return () => clearInterval(interval);
     }
-  }, [taskId, project?.id]);
+  }, [taskId, project?.id, agent?.id]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
+  const [isChatLoading, setIsChatLoading] = useState(false);
 
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || !agent) return;
+    if (!chatInput.trim() || !agent || isChatLoading) return;
 
-    const newMsg = { role: 'user', content: chatInput, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) };
+    const newMsg = { role: 'user', senderName: 'USER', content: chatInput, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) };
     setMessages(prev => [...prev, newMsg]);
     setChatInput('');
+    setIsChatLoading(true);
 
     try {
       const response = await fetch(`/api/agents/${agent.id}/chat`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ message: newMsg.content })
+        body: JSON.stringify({ message: newMsg.content, taskId })
       });
       const data = await response.json();
       
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to communicate with agent');
+      }
+
       setMessages(prev => [...prev, {
         role: 'agent',
+        senderName: agent.name,
         content: data.reply || "I am processing your request.",
         time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
       }]);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setMessages(prev => [...prev, { role: 'agent', content: "Error connecting to agent.", time: ''}]);
+      setMessages(prev => [...prev, { 
+        role: 'agent', 
+        senderName: 'System', 
+        content: `Error: ${err.message}`, 
+        time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+      }]);
+    } finally {
+      setIsChatLoading(false);
     }
   };
 
@@ -139,34 +173,18 @@ export default function TaskWorkspace() {
         {/* Chat History & Objective */}
         <div className="space-y-6 pt-4">
           
-          {/* Objective Message (Mocked as CEO) */}
+          {/* Task Assignment Message (From CEO) */}
           <div className="flex justify-start">
-            <div className="w-full bg-surface-white border border-border-subtle rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center space-x-2 mb-4">
+            <div className="max-w-full lg:max-w-[80%] rounded-2xl p-5 bg-surface-white border border-border-subtle text-dark-text shadow-sm">
+              <div className="flex items-center space-x-2 mb-3">
                 <div className="w-6 h-6 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent text-[10px]">
                   CEO
                 </div>
-                <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">CEO</span>
+                <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">CEO (Task Assignment)</span>
               </div>
-              <h3 className="text-dark-text font-bold text-lg mb-2">Objective</h3>
-              <p className="text-secondary-text text-sm leading-relaxed mb-6">
-                {task.description || "Execute task instructions as planned."}
-              </p>
-              <div>
-                <h4 className="text-sm font-bold text-dark-text mb-2">Collaborative Lead</h4>
-                <ul className="text-sm text-secondary-text space-y-1 list-disc list-inside marker:text-tertiary-text">
-                  <li>
-                    {safeAgent.id ? (
-                      <Link to={`/workspace/${safeAgent.id}`} className="text-brand-blue hover:underline">
-                        {safeAgent.name}
-                      </Link>
-                    ) : (
-                      safeAgent.name
-                    )}{' '}
-                    (Primary)
-                  </li>
-                  <li>CEO (Orchestrator)</li>
-                </ul>
+              <div className="text-sm leading-relaxed whitespace-pre-wrap">
+                <p className="font-bold mb-2 text-brand-blue">Task: {task.title}</p>
+                <p>{task.description || "Execute task instructions as planned."}</p>
               </div>
             </div>
           </div>
@@ -176,16 +194,27 @@ export default function TaskWorkspace() {
                   {msg.role === 'agent' && (
                     <div className="flex items-center space-x-2 mb-3">
                        <div className="w-6 h-6 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent text-[10px]">
-                         {safeAgent.name.substring(0, 3)}
+                         {msg.senderName.substring(0, 3)}
                        </div>
-                       <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">{safeAgent.name}</span>
-                       <span className="text-[10px] text-brand-blue px-2 border border-lavender-accent rounded-full bg-light-blue-surface ml-2">For Symbiote</span>
+                       <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">{msg.senderName}</span>
                     </div>
                   )}
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                 </div>
               </div>
             ))}
+
+            {isChatLoading && agent && (
+              <div className="flex justify-start">
+                <div className="max-w-full lg:max-w-[80%] rounded-2xl p-5 bg-surface-white border border-border-subtle text-dark-text shadow-sm flex items-center space-x-2">
+                  <div className="w-6 h-6 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent text-[10px]">
+                    {agent.name.substring(0, 3)}
+                  </div>
+                  <span className="text-sm text-secondary-text animate-pulse">{agent.role} is thinking...</span>
+                </div>
+              </div>
+            )}
+
             <div ref={messagesEndRef} />
           </div>
       </div>

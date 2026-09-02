@@ -5,12 +5,17 @@ import type { Node, Edge } from '@xyflow/react';
 import { useNavigate } from 'react-router-dom';
 import '@xyflow/react/dist/style.css';
 import { useOnboarding } from '../context/OnboardingContext';
+import { ChevronDown, Search, User, Bot, Check } from 'lucide-react';
+
 export default function Dashboard() {
   const [goals, setGoals] = useState<any[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [goalInput, setGoalInput] = useState('');
+  const [selectedAssignee, setSelectedAssignee] = useState('ceo');
+  const [isDropdownOpen, setIsDropdownOpen] = useState(false);
+  const [searchQuery, setSearchQuery] = useState('');
   const [isOrchestrating, setIsOrchestrating] = useState(false);
   const [nodes, setNodes] = useState<Node[]>([]);
   const [edges, setEdges] = useState<Edge[]>([]);
@@ -62,16 +67,24 @@ export default function Dashboard() {
         newNodes.push({ id: 'ceo', position: { x: 250 - 100, y: 0 }, data: { label: 'CEO / ORCHESTRATOR' }, style: { backgroundColor: 'var(--color-brand-blue)', color: 'white', fontWeight: 'bold', padding: '10px', borderRadius: '12px', textAlign: 'center', width: 200 } });
       }
 
-      // Build DAG for the latest workflow
-      if (t.length > 0) {
-        // Find tasks generated in the latest orchestration run (within 60s of the newest task)
-        const sortedTasks = [...t].sort((a, b) => new Date(b.createdAt || 0).getTime() - new Date(a.createdAt || 0).getTime());
-        const latestTime = new Date(sortedTasks[0].createdAt || 0).getTime();
-        const latestTasks = sortedTasks.filter(task => Math.abs(latestTime - new Date(task.createdAt || 0).getTime()) < 60000);
-        
-        const activeAgentIds = new Set(latestTasks.map(task => task.assigneeAgentId));
+      // Build DAG for the latest workflow based on C_SUITE_SELECTED event
+      let activeAgentIds = new Set<string>();
+      const latestSelectionEvent = [...e].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).find(ev => ev.type === 'C_SUITE_SELECTED');
+      
+      if (latestSelectionEvent) {
+        const payload = typeof latestSelectionEvent.payload === 'string' ? JSON.parse(latestSelectionEvent.payload) : latestSelectionEvent.payload;
+        if (payload && Array.isArray(payload.selected)) {
+          payload.selected.forEach((roleStr: string) => {
+            const agent = a.find((ag: any) => ag.role === roleStr || ag.name.includes(roleStr) || roleStr.includes(ag.name));
+            if (agent) {
+              activeAgentIds.add(agent.id);
+            }
+          });
+        }
+      }
 
-        // Filter out CEO, and ONLY show agents actively assigned to this latest batch of tasks
+      if (activeAgentIds.size > 0) {
+        // Filter out CEO, and ONLY show agents dynamically selected for the current workflow
         const projectExecutives = a.filter((agent: any) => agent.id !== defaultCeo?.id && activeAgentIds.has(agent.id));
         
         const totalExecs = projectExecutives.length;
@@ -129,13 +142,29 @@ export default function Dashboard() {
     
     setIsOrchestrating(true);
     try {
-      const plan = await apiClient.planGoal(goalInput, project.id, mission?.id);
-      await apiClient.executePlan(plan);
+      if (selectedAssignee === 'ceo') {
+        const existingGoalId = goals.length > 0 ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0]?.id : goal?.id;
+        const plan = await apiClient.planGoal(goalInput, project.id, mission?.id, existingGoalId);
+        await apiClient.executePlan(plan);
+      } else {
+        const agent = agents.find(a => a.id === selectedAssignee);
+        if (agent) {
+          await apiClient.createTask({
+            title: `Task for ${agent.name}`,
+            description: goalInput,
+            projectId: project.id,
+            goalId: goals[0]?.id || goal?.id,
+            assigneeAgentId: agent.id,
+            assignedAgent: agent.name,
+            requiredCapabilities: []
+          });
+        }
+      }
       setGoalInput('');
       await loadData();
     } catch (err: any) {
       console.error(err);
-      alert("Failed to orchestrate goal: " + err.message);
+      alert("Failed to assign task: " + err.message);
     } finally {
       setIsOrchestrating(false);
     }
@@ -169,32 +198,89 @@ export default function Dashboard() {
         </div>
       </div>
 
-      {/* Goal Orchestration Form */}
+      {/* Task Assignment Form */}
       <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
         <div className="mb-4">
-          <p className="text-lg font-bold text-foreground mb-1">Orchestrate a New Goal</p>
-          <p className="text-sm text-muted-foreground">Enter a goal below for the CEO Agent to analyze and orchestrate dynamically.</p>
+          <p className="text-lg font-bold text-foreground mb-1">Assign Task</p>
+          <p className="text-sm text-muted-foreground">Select an agent and describe the task to be assigned.</p>
         </div>
         <form onSubmit={handleCreateGoal} className="flex flex-col space-y-4">
           <textarea
             value={goalInput}
             onChange={(e) => setGoalInput(e.target.value)}
-            placeholder="e.g. Research the latest AI trends and generate a summary report."
+            placeholder="e.g. Design the technical architecture, security model, and data infrastructure for the banking platform."
             className="w-full bg-background border border-border rounded-lg px-4 py-3 text-foreground focus:ring-2 focus:ring-primary outline-none transition-all min-h-[80px]"
             disabled={isOrchestrating}
           />
-          <div className="flex justify-end">
+          <div className="flex justify-between items-center">
+            <div className="relative">
+              <div 
+                onClick={() => !isOrchestrating && setIsDropdownOpen(!isDropdownOpen)}
+                className={`flex items-center gap-2 bg-background border border-border text-foreground rounded-lg px-4 py-2.5 font-medium cursor-pointer ${isOrchestrating ? 'opacity-50 cursor-not-allowed' : 'hover:border-primary/50'}`}
+              >
+                <span className="text-muted-foreground">For</span>
+                <span className="bg-muted px-2 py-0.5 rounded text-sm font-semibold">
+                  {selectedAssignee === 'ceo' ? 'CEO' : agents.find(a => a.id === selectedAssignee)?.name || 'Assignee'}
+                </span>
+                <ChevronDown className="w-4 h-4 text-muted-foreground ml-2" />
+              </div>
+
+              {isDropdownOpen && (
+                <div className="absolute left-0 mt-2 w-64 bg-card border border-border rounded-lg shadow-xl z-50 overflow-hidden text-foreground">
+                  <div className="p-2 border-b border-border bg-card">
+                    <div className="flex items-center bg-muted rounded px-3 py-1.5 border border-border">
+                      <Search className="w-4 h-4 text-muted-foreground mr-2" />
+                      <input 
+                        type="text"
+                        placeholder="Search assignees..."
+                        value={searchQuery}
+                        onChange={(e) => setSearchQuery(e.target.value)}
+                        className="bg-transparent border-none text-foreground text-sm focus:outline-none w-full"
+                        onClick={e => e.stopPropagation()}
+                      />
+                    </div>
+                  </div>
+                  <div className="max-h-60 overflow-y-auto py-1 bg-card">
+                    {(!searchQuery || "no assignee (ceo orchestration)".includes(searchQuery.toLowerCase())) && (
+                      <div 
+                        onClick={() => { setSelectedAssignee('ceo'); setIsDropdownOpen(false); setSearchQuery(''); }}
+                        className="flex items-center justify-between px-4 py-2 hover:bg-muted cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 text-foreground">
+                          <User className="w-4 h-4 text-muted-foreground" />
+                          <span className="text-sm">No assignee (CEO Orchestration)</span>
+                        </div>
+                        {selectedAssignee === 'ceo' && <Check className="w-4 h-4 text-primary" />}
+                      </div>
+                    )}
+                    {agents.filter(a => !a.isDefault && a.name !== 'CEO' && a.name !== 'User' && a.name.toLowerCase().includes(searchQuery.toLowerCase())).map(a => (
+                      <div 
+                        key={a.id}
+                        onClick={() => { setSelectedAssignee(a.id); setIsDropdownOpen(false); setSearchQuery(''); }}
+                        className="flex items-center justify-between px-4 py-2 hover:bg-muted cursor-pointer"
+                      >
+                        <div className="flex items-center gap-2 text-foreground">
+                          <Bot className="w-4 h-4 text-muted-foreground" />
+                          <span className="text-sm">{a.name}</span>
+                        </div>
+                        {selectedAssignee === a.id && <Check className="w-4 h-4 text-primary" />}
+                      </div>
+                    ))}
+                  </div>
+                </div>
+              )}
+            </div>
             <button
               type="submit"
               disabled={!goalInput || isOrchestrating}
-              className="bg-primary text-primary-foreground py-2 px-6 rounded-lg font-bold hover:opacity-90 disabled:opacity-50 transition-opacity uppercase tracking-wider flex justify-center items-center"
+              className="bg-primary text-primary-foreground py-2.5 px-6 rounded-lg font-bold hover:opacity-90 disabled:opacity-50 transition-opacity flex justify-center items-center"
             >
               {isOrchestrating ? (
                 <>
                   <div className="w-4 h-4 border-2 border-primary-foreground border-t-transparent rounded-full animate-spin mr-2"></div>
-                  CEO is analyzing...
+                  Assigning...
                 </>
-              ) : 'Start Orchestration'}
+              ) : 'Assign Task'}
             </button>
           </div>
         </form>
@@ -202,18 +288,13 @@ export default function Dashboard() {
       
 
       {/* Project Context Header */}
-      <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
-        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
-          <div>
-            <h2 className="text-xl font-bold text-primary">{project?.name || 'Active Project'}</h2>
-            <p className="text-muted-foreground mt-1">Mission: {mission?.description || 'Build an intelligent agentic orchestration platform.'}</p>
-          </div>
-          <div className="bg-muted/50 border border-border p-3 rounded-lg max-w-sm">
-            <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Current Goal</span>
-            <p className="font-medium mt-1">
-              {goals.length > 0 ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime()).pop()?.description : (goal || 'N/A')}
-            </p>
-          </div>
+      <div className="bg-card border border-border p-6 rounded-xl shadow-sm flex flex-col gap-3">
+        <h2 className="text-xl font-bold text-primary">{project?.name || 'Active Project'}</h2>
+        <div>
+          <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Current Goal</span>
+          <p className="font-medium mt-1 text-foreground">
+            {mission?.description || 'N/A'}
+          </p>
         </div>
       </div>
 

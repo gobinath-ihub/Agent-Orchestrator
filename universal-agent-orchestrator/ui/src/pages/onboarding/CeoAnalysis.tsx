@@ -11,8 +11,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
     // Simulated visual progression
     const steps = [
       "Project context loaded",
-      "Mission loaded",
-      "User goal loaded",
+      "User task loaded",
       "Identifying required capabilities",
       "Selecting agents",
       "Creating task plan",
@@ -62,8 +61,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
 
   const stepsLabels = [
     "Project context loaded",
-    "Mission loaded",
-    "User goal loaded",
+    "User task loaded",
     "Identifying required capabilities",
     "Selecting agents",
     "Creating task plan",

@@ -11,15 +11,16 @@ export default function AgentWorkspace() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
   const [chatInput, setChatInput] = useState('');
-  const [messages, setMessages] = useState<{role: string, content: string, time: string}[]>([]);
+  const [messages, setMessages] = useState<any[]>([]);
   const messagesEndRef = useRef<HTMLDivElement>(null);
 
   const loadData = async () => {
     try {
       setLoading(true);
-      const [allAgents, allTasks] = await Promise.all([
+      const [allAgents, allTasks, agentMessages] = await Promise.all([
         apiClient.getAgents(project?.id),
-        apiClient.getTasks(project?.id)
+        apiClient.getTasks(project?.id),
+        agentId ? apiClient.getMessages(agentId) : Promise.resolve([])
       ]);
       
       const foundAgent = allAgents.find((a: any) => a.id === agentId);
@@ -29,6 +30,13 @@ export default function AgentWorkspace() {
         const agentTasks = allTasks.filter((t: any) => t.assignedAgent === foundAgent.name || t.assigneeAgentId === foundAgent.id);
         setTasks(agentTasks);
       }
+      
+      setMessages(agentMessages.map((m: any) => ({
+        role: m.sender === 'USER' ? 'user' : 'agent',
+        senderName: m.sender,
+        content: m.content,
+        time: new Date(m.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+      })));
     } catch (err) {
       console.error(err);
     } finally {
@@ -39,6 +47,19 @@ export default function AgentWorkspace() {
   useEffect(() => {
     if (agentId) {
       loadData();
+      const interval = setInterval(() => {
+        if (agentId) {
+          apiClient.getMessages(agentId).then(agentMessages => {
+            setMessages(agentMessages.map((m: any) => ({
+              role: m.sender === 'USER' ? 'user' : 'agent',
+              senderName: m.sender,
+              content: m.content,
+              time: new Date(m.createdAt).toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+            })));
+          });
+        }
+      }, 5000);
+      return () => clearInterval(interval);
     }
   }, [agentId, project?.id]);
 
@@ -46,13 +67,16 @@ export default function AgentWorkspace() {
     messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
   }, [messages]);
 
+  const [isChatLoading, setIsChatLoading] = useState(false);
+
   const handleSendMessage = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!chatInput.trim() || !agent) return;
+    if (!chatInput.trim() || !agent || isChatLoading) return;
 
-    const newMsg = { role: 'user', content: chatInput, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) };
+    const newMsg = { role: 'user', senderName: 'USER', content: chatInput, time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'}) };
     setMessages(prev => [...prev, newMsg]);
     setChatInput('');
+    setIsChatLoading(true);
 
     try {
       const response = await fetch(`/api/agents/${agent.id}/chat`, {
@@ -62,14 +86,26 @@ export default function AgentWorkspace() {
       });
       const data = await response.json();
       
+      if (!response.ok) {
+        throw new Error(data.error || 'Failed to communicate with agent');
+      }
+
       setMessages(prev => [...prev, {
         role: 'agent',
+        senderName: agent.name,
         content: data.reply || "I am processing your request.",
         time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
       }]);
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
-      setMessages(prev => [...prev, { role: 'agent', content: "Error connecting to agent.", time: ''}]);
+      setMessages(prev => [...prev, { 
+        role: 'agent', 
+        senderName: 'System', 
+        content: `Error: ${err.message}`, 
+        time: new Date().toLocaleTimeString([], {hour: '2-digit', minute:'2-digit'})
+      }]);
+    } finally {
+      setIsChatLoading(false);
     }
   };
 
@@ -122,6 +158,34 @@ export default function AgentWorkspace() {
           </div>
         </div>
 
+        {/* Assigned Tasks List */}
+        {tasks.length > 0 && (
+          <div className="bg-surface-white border border-border-subtle rounded-2xl p-5 shadow-sm mt-6">
+            <h3 className="text-dark-text font-bold text-sm mb-4 uppercase tracking-wider">Assigned Tasks</h3>
+            <div className="space-y-3">
+              {tasks.map(task => (
+                <div key={task.id} className="flex flex-col border border-border-subtle rounded-lg p-4 bg-page-background/50 hover:bg-page-background transition-colors">
+                   <div className="flex justify-between items-start mb-2">
+                     <span className="font-semibold text-dark-text text-sm">{task.title}</span>
+                     <span className={`text-[10px] uppercase tracking-wider px-2 py-0.5 rounded-full font-bold ${
+                       task.status === 'completed' ? 'bg-success/20 text-success' :
+                       task.status === 'in_progress' || task.status === 'running' ? 'bg-brand-blue/20 text-brand-blue' :
+                       'bg-gray-200 text-gray-600'
+                     }`}>
+                       {task.status || 'pending'}
+                     </span>
+                   </div>
+                   {task.description && (
+                     <p className="text-xs text-secondary-text leading-relaxed line-clamp-2">
+                       {task.description}
+                     </p>
+                   )}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
         {/* Chat History & Objective */}
         <div className="space-y-6 pt-4">
           
@@ -153,16 +217,27 @@ export default function AgentWorkspace() {
                   {msg.role === 'agent' && (
                     <div className="flex items-center space-x-2 mb-3">
                        <div className="w-6 h-6 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent text-[10px]">
-                         {agent.name.substring(0, 3)}
+                         {msg.senderName.substring(0, 3)}
                        </div>
-                       <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">{agent.name}</span>
-                       <span className="text-[10px] text-brand-blue px-2 border border-lavender-accent rounded-full bg-light-blue-surface ml-2">For Symbiote</span>
+                       <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">{msg.senderName}</span>
                     </div>
                   )}
                   <p className="text-sm leading-relaxed whitespace-pre-wrap">{msg.content}</p>
                 </div>
               </div>
             ))}
+            
+            {isChatLoading && (
+              <div className="flex justify-start">
+                <div className="max-w-full lg:max-w-[80%] rounded-2xl p-5 bg-surface-white border border-border-subtle text-dark-text shadow-sm flex items-center space-x-2">
+                  <div className="w-6 h-6 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent text-[10px]">
+                    {agent.name.substring(0, 3)}
+                  </div>
+                  <span className="text-sm text-secondary-text animate-pulse">{agent.role} is thinking...</span>
+                </div>
+              </div>
+            )}
+
             <div ref={messagesEndRef} />
           </div>
       </div>

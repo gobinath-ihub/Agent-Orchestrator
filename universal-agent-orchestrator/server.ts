@@ -6,6 +6,9 @@ import { randomUUID } from 'crypto';
 import './core/execution/engine'; // load execution engine
 import { capabilityRegistry } from './registry/capabilities';
 import { llmFactory } from './llm';
+import { db } from './storage/db';
+import { projects, missions, tasks, goals } from './storage/schema';
+import { eq } from 'drizzle-orm';
 
 const app = express();
 const port = 3000;
@@ -176,6 +179,15 @@ app.get('/api/workflows', async (req, res) => {
   }
 });
 
+app.post('/api/tasks', async (req, res) => {
+  try {
+    const task = await orchestrator.createTask(req.body);
+    res.json(task);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.get('/api/tasks', async (req, res) => {
   try {
     const { projectId } = req.query;
@@ -217,23 +229,132 @@ app.put('/api/agents/:id', async (req, res) => {
   }
 });
 
+app.get('/api/messages', async (req, res) => {
+  try {
+    const { agentId, taskId } = req.query;
+    if (!agentId) return res.status(400).json({ error: "agentId is required" });
+    const messages = await api.getMessages(agentId as string, taskId as string | undefined);
+    res.json(messages);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.post('/api/messages', async (req, res) => {
+  try {
+    const msg = await api.createMessage(req.body);
+    res.json(msg);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.post('/api/agents/:id/chat', async (req, res) => {
   try {
     const { id } = req.params;
-    const { message } = req.body;
+    const { message, taskId } = req.body;
     if (!message) return res.status(400).json({ error: "message is required" });
     
     const agent = await api.getAgent(id);
     if (!agent) return res.status(404).json({ error: "Agent not found" });
 
+    // Persist user message
+    await api.createMessage({
+      projectId: agent.projectId || undefined,
+      taskId: taskId,
+      agentId: agent.id,
+      sender: "USER",
+      recipient: agent.role,
+      role: "user",
+      content: message
+    });
+
     try {
-      const provider = llmFactory.getProvider(agent.adapterType || "mock");
-      const systemPrompt = `You are ${agent.name}, the ${agent.role} of the project. \nYour instructions: ${agent.systemInstructions || ''}\nRespond to the user's message concisely in character.`;
-      const reply = await provider.generateResponse(systemPrompt, message);
+      let apiKey;
+      if (agent.adapterConfig) {
+        try {
+          const cfg = JSON.parse(agent.adapterConfig);
+          apiKey = cfg.apiKey;
+        } catch (e) {}
+      }
+
+      const provider = llmFactory.getProvider(agent.adapterType || "nvidia");
+      
+      // Fetch rich context
+      let projectContext = "Unknown Project";
+      let missionContext = "Unknown Mission";
+      let taskContext = "";
+      let goalContext = "";
+
+      if (agent.projectId) {
+        const proj = await db.select().from(projects).where(eq(projects.id, agent.projectId)).get();
+        if (proj) projectContext = proj.name;
+        
+        const mission = await db.select().from(missions).where(eq(missions.projectId, agent.projectId)).get();
+        if (mission) missionContext = mission.description;
+      }
+
+      if (taskId) {
+        const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+        if (task) {
+          taskContext = `\nASSIGNED TASK:\n${task.title}\n\nTASK DESCRIPTION:\n${task.description || ''}`;
+          
+          if (task.goalId) {
+            const goal = await db.select().from(goals).where(eq(goals.id, task.goalId)).get();
+            if (goal) {
+              goalContext = `\nORIGINAL USER REQUEST:\n${goal.description}\n\nCEO OBJECTIVE:\n${goal.description}\n`;
+            }
+          }
+        }
+      }
+
+      // Fetch recent history
+      const history = await api.getMessages(agent.id, taskId);
+      const recentHistory = history.slice(-5).map(m => `${m.sender}: ${m.content}`).join('\n');
+      
+      const systemPrompt = `SYSTEM:
+You are ${agent.name}, the ${agent.role} in a CEO-orchestrated multi-agent enterprise system.
+
+ROLE:
+${agent.role}
+
+PROJECT:
+${projectContext}
+
+PROJECT MISSION:
+${missionContext}
+
+${goalContext}${taskContext}
+
+Your Instructions: ${agent.systemInstructions || ''}
+
+Respond to the user's message concisely in character, utilizing the context above.
+
+CONVERSATION HISTORY:
+${recentHistory}`;
+      
+      if (!provider.generateResponse) {
+        throw new Error("Provider does not support chat generation");
+      }
+      
+      const reply = await provider.generateResponse(systemPrompt, message, apiKey);
+      
+      // Persist agent reply
+      await api.createMessage({
+        projectId: agent.projectId || undefined,
+        taskId: taskId,
+        agentId: agent.id,
+        sender: agent.role,
+        recipient: "USER",
+        role: "assistant",
+        content: reply
+      });
+      
       res.json({ reply });
     } catch (e: any) {
-      console.warn("LLM generation failed, falling back to mock reply:", e.message);
-      res.json({ reply: `[Mock] I have received your message: "${message}". I will process this immediately.` });
+      console.error("LLM generation failed:", e.message);
+      // DO NOT FALL BACK TO MOCK - throw the real error to the frontend
+      throw new Error(`Unable to reach the configured LLM provider: ${e.message}`);
     }
   } catch (error: any) {
     res.status(500).json({ error: error.message });

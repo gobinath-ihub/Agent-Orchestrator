@@ -21,6 +21,7 @@ export const apiClient = {
   
   getTasks: (projectId?: string) => axios.get(`${API_BASE}/tasks`, { params: { projectId } }).then(res => res.data),
   getTask: (id: string) => axios.get(`${API_BASE}/tasks/${id}`).then(res => res.data),
+  createTask: (data: any) => axios.post(`${API_BASE}/tasks`, data).then(res => res.data),
   
   getAgents: (projectId?: string) => axios.get(`${API_BASE}/agents`, { params: { projectId } }).then(res => res.data),
   updateAgent: (id: string, data: any) => axios.put(`${API_BASE}/agents/${id}`, data).then(res => res.data),
@@ -28,4 +29,7 @@ export const apiClient = {
   getEvents: (projectId?: string) => axios.get(`${API_BASE}/events`, { params: { projectId } }).then(res => res.data),
   
   getExecutions: (projectId?: string) => axios.get(`${API_BASE}/executions`, { params: { projectId } }).then(res => res.data),
+  
+  getMessages: (agentId: string, taskId?: string) => axios.get(`${API_BASE}/messages`, { params: { agentId, taskId } }).then(res => res.data),
+  createMessage: (data: any) => axios.post(`${API_BASE}/messages`, data).then(res => res.data),
 };

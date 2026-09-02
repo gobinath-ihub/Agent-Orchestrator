@@ -24,7 +24,7 @@ export class DynamicAgentFactory {
     const newAgent = await agentService.createAgent({
       name: generatedName,
       role: generatedRole,
-      adapterType: "claude", // Defaulting to Claude as a reference
+      adapterType: "nvidia", // Defaulting to Nvidia as requested
       systemInstructions,
       capabilities: requiredCapabilities,
     });

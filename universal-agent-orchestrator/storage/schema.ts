@@ -238,3 +238,27 @@ export const missions = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
   }
 );
+
+// ==========================================
+// Messages (Chat)
+// ==========================================
+export const messages = sqliteTable(
+  "messages",
+  {
+    id: text("id").primaryKey(),
+    projectId: text("project_id"),
+    goalId: text("goal_id"),
+    taskId: text("task_id"),
+    agentId: text("agent_id").notNull(),
+    sender: text("sender").notNull(),
+    recipient: text("recipient").notNull(),
+    role: text("role").notNull(), // 'user', 'assistant', 'system'
+    content: text("content").notNull(),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+  },
+  (table) => ({
+    agentIdx: index("messages_agent_idx").on(table.agentId),
+    taskIdx: index("messages_task_idx").on(table.taskId),
+    goalIdx: index("messages_goal_idx").on(table.goalId),
+  })
+);

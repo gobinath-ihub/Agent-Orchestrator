@@ -6,6 +6,7 @@ export default function Agents() {
   const [agents, setAgents] = useState<any[]>([]);
   const { project } = useOnboarding();
   const [editingAgent, setEditingAgent] = useState<any | null>(null);
+  const [activeTab, setActiveTab] = useState<'configuration' | 'instructions' | 'skills'>('configuration');
   const [editForm, setEditForm] = useState({ systemInstructions: '', adapterType: '', apiKey: '' });
   const [saving, setSaving] = useState(false);
 
@@ -118,50 +119,179 @@ export default function Agents() {
       </div>
 
       {editingAgent && (
-        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-50">
-          <div className="bg-card border border-border p-6 rounded-xl w-full max-w-2xl shadow-lg">
-            <h2 className="text-xl font-bold mb-4">Configure Agent: {editingAgent.name}</h2>
-            <form onSubmit={handleSave} className="space-y-4">
-              
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">API Key</label>
-                <div className="relative">
-                  <input
-                    type={showApiKey ? "text" : "password"}
-                    value={editForm.apiKey}
-                    onChange={e => setEditForm({ ...editForm, apiKey: e.target.value })}
-                    placeholder="Enter API Key for this LLM provider"
-                    className="w-full bg-background border border-border rounded-lg px-3 py-2 outline-none focus:border-primary pr-10"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => setShowApiKey(!showApiKey)}
-                    className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-xs font-medium"
-                  >
-                    {showApiKey ? "HIDE" : "SHOW"}
-                  </button>
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm flex items-center justify-center z-50 p-4">
+          <div className="bg-card border border-border rounded-xl w-full max-w-5xl shadow-2xl flex flex-col h-[85vh] max-h-[800px]">
+            {/* Header */}
+            <div className="px-6 py-4 border-b border-border flex items-center justify-between">
+              <div className="flex items-center gap-3">
+                <div className="h-10 w-10 bg-primary/10 text-primary rounded-lg flex items-center justify-center font-bold text-lg">
+                  {editingAgent.name.charAt(0)}
+                </div>
+                <div>
+                  <h2 className="text-xl font-bold leading-tight">{editingAgent.name}</h2>
+                  <p className="text-xs text-muted-foreground">{editingAgent.role}</p>
                 </div>
               </div>
-
-              <div>
-                <label className="block text-sm font-medium text-muted-foreground mb-1">Adapter Type</label>
-                <select
-                  value={editForm.adapterType}
-                  onChange={e => setEditForm({ ...editForm, adapterType: e.target.value })}
-                  className="w-full bg-background border border-border rounded-lg px-3 py-2 outline-none focus:border-primary"
-                >
-                  <option value="nvidia">NVIDIA (default)</option>
-                  <option value="claude">Claude</option>
-                </select>
-              </div>
-
-              <div className="flex justify-end space-x-3 mt-6">
-                <button type="button" onClick={() => setEditingAgent(null)} className="px-4 py-2 bg-muted text-muted-foreground rounded-lg hover:opacity-90 font-medium">Cancel</button>
-                <button type="submit" disabled={saving} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 font-medium disabled:opacity-50">
-                  {saving ? 'Saving...' : 'Save Changes'}
+              <div className="flex gap-2">
+                <button type="button" onClick={() => setEditingAgent(null)} className="px-4 py-2 bg-muted text-muted-foreground rounded-lg hover:bg-muted/80 font-medium text-sm transition-colors">Close</button>
+                <button type="button" onClick={handleSave} disabled={saving} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 font-medium text-sm disabled:opacity-50 transition-opacity">
+                  {saving ? 'Saving...' : 'Save'}
                 </button>
               </div>
-            </form>
+            </div>
+
+            {/* Tabs */}
+            <div className="px-6 pt-4 border-b border-border flex gap-6 overflow-x-auto">
+              {(['configuration', 'instructions', 'skills'] as const).map(tab => (
+                <button
+                  key={tab}
+                  onClick={() => setActiveTab(tab)}
+                  className={`pb-3 text-sm font-medium capitalize border-b-2 transition-colors whitespace-nowrap ${activeTab === tab ? 'border-primary text-primary' : 'border-transparent text-muted-foreground hover:text-foreground'}`}
+                >
+                  {tab}
+                </button>
+              ))}
+            </div>
+
+            {/* Content Area */}
+            <div className="p-6 overflow-y-auto flex-1 bg-background/50">
+              {activeTab === 'configuration' && (
+                <div className="max-w-2xl mx-auto space-y-8">
+                  {/* Identity */}
+                  <div>
+                    <h3 className="text-lg font-semibold mb-4 text-foreground">Identity</h3>
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">Name</label>
+                        <input type="text" value={editingAgent.name} disabled className="w-full bg-muted/50 border border-border rounded-lg px-3 py-2 text-muted-foreground cursor-not-allowed text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">Title / Role</label>
+                        <input type="text" value={editingAgent.role} disabled className="w-full bg-muted/50 border border-border rounded-lg px-3 py-2 text-muted-foreground cursor-not-allowed text-sm" />
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">Capabilities</label>
+                        <textarea disabled className="w-full bg-muted/50 border border-border rounded-lg px-3 py-2 text-muted-foreground cursor-not-allowed text-sm h-24 resize-none" value={JSON.parse(editingAgent.capabilities || "[]").join(', ')} />
+                      </div>
+                    </div>
+                  </div>
+
+                  <hr className="border-border" />
+
+                  {/* Adapter */}
+                  <div>
+                    <h3 className="text-lg font-semibold mb-4 text-foreground">Adapter & Permissions</h3>
+                    <div className="space-y-4">
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">Adapter Type</label>
+                        <select
+                          value={editForm.adapterType}
+                          onChange={e => setEditForm({ ...editForm, adapterType: e.target.value })}
+                          className="w-full bg-background border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm"
+                        >
+                          <option value="nvidia">NVIDIA (Llama 3.1 405b)</option>
+                          <option value="claude">Anthropic Claude</option>
+                          <option value="openai">OpenAI</option>
+                        </select>
+                      </div>
+                      <div>
+                        <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">API Key</label>
+                        <div className="relative">
+                          <input
+                            type={showApiKey ? "text" : "password"}
+                            value={editForm.apiKey}
+                            onChange={e => setEditForm({ ...editForm, apiKey: e.target.value })}
+                            placeholder="Enter API Key"
+                            className="w-full bg-background border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary pr-16 text-sm"
+                          />
+                          <button
+                            type="button"
+                            onClick={() => setShowApiKey(!showApiKey)}
+                            className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground text-[10px] font-bold tracking-wider uppercase bg-muted/50 px-2 py-1 rounded"
+                          >
+                            {showApiKey ? "Hide" : "Show"}
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+
+              {activeTab === 'instructions' && (
+                <div className="h-full flex flex-col">
+                  <div className="mb-4">
+                    <h3 className="text-lg font-semibold text-foreground">System Instructions</h3>
+                    <p className="text-sm text-muted-foreground">These instructions define the agent's behavior, identity, and standard operating procedures. Use Markdown.</p>
+                  </div>
+                  <textarea
+                    value={editForm.systemInstructions}
+                    onChange={e => setEditForm({ ...editForm, systemInstructions: e.target.value })}
+                    placeholder="You are the CEO. Your job is to lead the company..."
+                    className="w-full flex-1 bg-background border border-border rounded-xl p-4 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm font-mono leading-relaxed resize-none shadow-inner"
+                  />
+                </div>
+              )}
+
+              {activeTab === 'skills' && (
+                <div className="max-w-3xl mx-auto space-y-6">
+                  <div className="flex items-center justify-between">
+                    <div>
+                      <h3 className="text-lg font-semibold text-foreground">Available Skills</h3>
+                      <p className="text-sm text-muted-foreground">Enable specialized tools and workflows for this agent.</p>
+                    </div>
+                    <button className="px-3 py-1.5 bg-muted text-muted-foreground text-xs font-medium rounded-lg hover:bg-muted/80 transition-colors">Browse Skill Store</button>
+                  </div>
+                  
+                  <div className="bg-card border border-border rounded-xl overflow-hidden divide-y divide-border">
+                    {/* Mock Skill 1 */}
+                    <div className="p-4 flex items-start justify-between hover:bg-muted/10 transition-colors">
+                      <div className="flex gap-4">
+                        <div className="h-8 w-8 bg-green-500/10 text-green-500 rounded flex items-center justify-center font-bold text-sm">W</div>
+                        <div>
+                          <h4 className="text-sm font-bold text-foreground">web-search</h4>
+                          <p className="text-xs text-muted-foreground mt-0.5">Allow the agent to search the internet for real-time information.</p>
+                          <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-muted inline-block px-1.5 py-0.5 rounded">Core Skill</div>
+                        </div>
+                      </div>
+                      <div className="w-10 h-5 bg-primary rounded-full relative cursor-pointer">
+                        <div className="absolute right-1 top-1 bg-white w-3 h-3 rounded-full"></div>
+                      </div>
+                    </div>
+                    
+                    {/* Mock Skill 2 */}
+                    <div className="p-4 flex items-start justify-between hover:bg-muted/10 transition-colors">
+                      <div className="flex gap-4">
+                        <div className="h-8 w-8 bg-blue-500/10 text-blue-500 rounded flex items-center justify-center font-bold text-sm">D</div>
+                        <div>
+                          <h4 className="text-sm font-bold text-foreground">document-analysis</h4>
+                          <p className="text-xs text-muted-foreground mt-0.5">Parse and extract information from PDFs, CSVs, and long-form documents.</p>
+                          <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-muted inline-block px-1.5 py-0.5 rounded">Data Skill</div>
+                        </div>
+                      </div>
+                      <div className="w-10 h-5 bg-muted border border-border rounded-full relative cursor-pointer">
+                        <div className="absolute left-1 top-1 bg-muted-foreground w-3 h-3 rounded-full"></div>
+                      </div>
+                    </div>
+
+                    {/* Mock Skill 3 */}
+                    <div className="p-4 flex items-start justify-between hover:bg-muted/10 transition-colors">
+                      <div className="flex gap-4">
+                        <div className="h-8 w-8 bg-purple-500/10 text-purple-500 rounded flex items-center justify-center font-bold text-sm">G</div>
+                        <div>
+                          <h4 className="text-sm font-bold text-foreground">github-integration</h4>
+                          <p className="text-xs text-muted-foreground mt-0.5">Manage repositories, review PRs, and commit code directly.</p>
+                          <div className="mt-2 text-[10px] uppercase font-bold tracking-wider text-muted-foreground bg-muted inline-block px-1.5 py-0.5 rounded">DevOps Skill</div>
+                        </div>
+                      </div>
+                      <div className="w-10 h-5 bg-muted border border-border rounded-full relative cursor-pointer">
+                        <div className="absolute left-1 top-1 bg-muted-foreground w-3 h-3 rounded-full"></div>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
           </div>
         </div>
       )}

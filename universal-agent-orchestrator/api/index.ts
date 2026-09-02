@@ -8,7 +8,7 @@ import { governanceService } from "../governance";
 import { ceoAgent } from "../core/orchestrator/ceo";
 
 import { db } from "../storage/db";
-import { goals, tasks, workflows, agents, executions, events as eventsTable, projects, missions } from "../storage/schema";
+import { goals, tasks, workflows, agents, executions, events as eventsTable, projects, missions, messages } from "../storage/schema";
 import { eq } from "drizzle-orm";
 import { randomUUID } from "crypto";
 
@@ -69,8 +69,8 @@ export class OrchestrationAPI {
   }
 
   // Goal & Workflow Planning
-  async planGoal(goalDescription: string, projectId?: string, missionId?: string) {
-    const workflowTemplate = await ceoAgent.planGoal(goalDescription, projectId, missionId);
+  async planGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string) {
+    const workflowTemplate = await ceoAgent.planGoal(goalDescription, projectId, missionId, existingGoalId);
     return workflowTemplate;
   }
 
@@ -174,6 +174,36 @@ export class OrchestrationAPI {
   // Governance
   async approveEscalation(agentId: string, taskId: string | undefined, approved: boolean) {
     await governanceService.resolveEscalation(agentId, taskId, approved);
+  }
+  // Messages (Chat)
+  async createMessage(data: { projectId?: string, goalId?: string, taskId?: string, agentId: string, sender: string, recipient: string, role: string, content: string }) {
+    const id = randomUUID();
+    const msg = {
+      id,
+      projectId: data.projectId || null,
+      goalId: data.goalId || null,
+      taskId: data.taskId || null,
+      agentId: data.agentId,
+      sender: data.sender,
+      recipient: data.recipient,
+      role: data.role,
+      content: data.content,
+      createdAt: new Date()
+    };
+    await db.insert(messages).values(msg);
+    return msg;
+  }
+
+  async getMessages(agentId: string, taskId?: string) {
+    if (taskId) {
+      return db.select().from(messages).where(
+        require("drizzle-orm").and(
+          require("drizzle-orm").eq(messages.agentId, agentId),
+          require("drizzle-orm").eq(messages.taskId, taskId)
+        )
+      ).all();
+    }
+    return db.select().from(messages).where(eq(messages.agentId, agentId)).all();
   }
 }
 

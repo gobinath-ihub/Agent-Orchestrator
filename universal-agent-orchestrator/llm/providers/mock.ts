@@ -118,7 +118,14 @@ export class MockProvider implements LLMProvider {
       requiredExpertise,
       agentRecommendations,
       selectedAgents,
-      tasks
+      unmetExpertise: [],
+      tasks,
+      dependencies: []
     };
+  }
+
+  async generateResponse(systemPrompt: string, message: string, apiKey?: string): Promise<string> {
+    await new Promise(resolve => setTimeout(resolve, 500));
+    return `[Mock] I have received your message: "${message}". I will process this immediately.`;
   }
 }

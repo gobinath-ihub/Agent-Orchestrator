@@ -59,6 +59,9 @@ export class ExecutionEngine {
         runtime = new ClaudeAgentRuntime(agentId, agent.systemInstructions || "");
       } else if (agent.adapterType === "openai") {
         runtime = new OpenAIAgentRuntime(agentId, agent.systemInstructions || "");
+      } else if (agent.adapterType === "nvidia") {
+        const { NvidiaAgentRuntime } = require("../../adapters/nvidia");
+        runtime = new NvidiaAgentRuntime(agentId, agent.systemInstructions || "");
       } else {
         throw new Error(`Unsupported adapter type: ${agent.adapterType}`);
       }

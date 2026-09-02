@@ -27,8 +27,8 @@ export default function GoalSetup({ onNext }: { onNext: () => void }) {
   return (
     <div className="flex flex-col items-center justify-center min-h-screen bg-background">
       <div className="max-w-xl w-full p-8 bg-card border border-border rounded-xl shadow-lg">
-        <h1 className="text-2xl font-bold text-foreground mb-2 text-center">What would you like the C-Suite to accomplish?</h1>
-        <p className="text-muted-foreground mb-8 text-center">Define a specific orchestration goal for your mission.</p>
+        <h1 className="text-2xl font-bold text-foreground mb-2 text-center">Assign the initial task to the CEO</h1>
+        <p className="text-muted-foreground mb-8 text-center">Describe the problem. The CEO will orchestrate this task and assign the required agents.</p>
         
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>
@@ -48,7 +48,7 @@ export default function GoalSetup({ onNext }: { onNext: () => void }) {
             disabled={!description || loading}
             className="w-full bg-primary text-primary-foreground py-3 rounded-lg font-medium hover:opacity-90 disabled:opacity-50 disabled:cursor-not-allowed transition-opacity"
           >
-            {loading ? 'Preparing...' : 'Analyze Goal'}
+            {loading ? 'Preparing...' : 'Assign to CEO'}
           </button>
         </form>
       </div>

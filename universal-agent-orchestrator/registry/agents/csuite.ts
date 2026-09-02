@@ -87,5 +87,6 @@ export const CSUITE_REGISTRY: CSuiteRole[] = [
 ];
 
 export function getCSuiteRole(roleId: string): CSuiteRole | undefined {
-  return CSUITE_REGISTRY.find(c => c.role.toUpperCase() === roleId.toUpperCase());
+  const normalized = roleId.toUpperCase().split(' ')[0].replace(/[^A-Z]/g, '');
+  return CSUITE_REGISTRY.find(c => c.role.toUpperCase() === normalized);
 }

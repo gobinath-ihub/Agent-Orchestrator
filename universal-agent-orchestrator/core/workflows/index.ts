@@ -68,6 +68,26 @@ export class WorkflowEngine {
           type: "TASK_ASSIGNED",
           payload: { taskId: createdTask.id, agentId: t.assigneeAgentId }
         });
+
+        // 3. Persist CEO -> Executive Message
+        const ceoRecord = await db.select().from(require("../../storage/schema").agents).where(require("drizzle-orm").eq(require("../../storage/schema").agents.isDefault, true)).get();
+        const execRecord = await db.select().from(require("../../storage/schema").agents).where(require("drizzle-orm").eq(require("../../storage/schema").agents.id, t.assigneeAgentId)).get();
+        
+        if (ceoRecord && execRecord) {
+          const assignmentText = `Your assigned task is to ${createdTask.title}.\n\nDescription:\n${createdTask.description || 'No description provided.'}\n\nPriority: ${createdTask.requiredCapabilities || 'Normal'}\n\nPlease begin execution.`;
+          await db.insert(require("../../storage/schema").messages).values({
+            id: randomUUID(),
+            projectId: template.projectId || null,
+            goalId: template.goalId,
+            taskId: createdTask.id,
+            agentId: execRecord.id,
+            sender: ceoRecord.role,
+            recipient: execRecord.role,
+            role: "user", // The CEO is acting as the user providing instructions to the agent
+            content: assignmentText,
+            createdAt: new Date()
+          });
+        }
       }
     }
 
