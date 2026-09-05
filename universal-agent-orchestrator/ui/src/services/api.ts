@@ -7,9 +7,10 @@ export const apiClient = {
   createProject: (name: string) => axios.post(`${API_BASE}/projects`, { name }).then(res => res.data),
   deleteProject: (id: string) => axios.delete(`${API_BASE}/projects/${id}`).then(res => res.data),
   createMission: (projectId: string, description: string) => axios.post(`${API_BASE}/missions`, { projectId, description }).then(res => res.data),
+  getMissions: (projectId?: string) => axios.get(`${API_BASE}/missions`, { params: { projectId } }).then(res => res.data),
   
-  planGoal: (description: string, projectId?: string, missionId?: string) => 
-    axios.post(`${API_BASE}/plan`, { description, projectId, missionId }).then(res => res.data),
+  planGoal: (description: string, projectId?: string, missionId?: string, existingGoalId?: string) => 
+    axios.post(`${API_BASE}/plan`, { description, projectId, missionId, existingGoalId }).then(res => res.data),
     
   executePlan: (plan: any) => 
     axios.post(`${API_BASE}/execute`, { plan }).then(res => res.data),

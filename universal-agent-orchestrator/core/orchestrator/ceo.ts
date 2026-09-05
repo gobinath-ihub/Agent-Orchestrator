@@ -86,7 +86,7 @@ export class CEOAgent {
       const plan = await provider.analyzeGoal(projectContext, missionContext, goalDescription, apiKey);
       
       // 3. Persist CEO -> USER Message
-      const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis}\n\nSelected Executives:\n${plan.agentRecommendations.filter(r => r.classification !== 'NOT_REQUIRED').map(r => `- ${r.agentRole}: ${r.reason}`).join('\n')}`;
+      const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nGenerated Specialist Agents:\n${(plan.dynamicAgents || []).map(a => `- ${a.role} (${a.name}): ${a.responsibility}`).join('\n')}`;
       await db.insert(messages).values({
         id: randomUUID(),
         projectId: projectId || null,
@@ -101,56 +101,57 @@ export class CEOAgent {
 
       await eventEngine.publish({
         type: "AGENT_RECOMMENDATIONS_GENERATED",
-        payload: { goalId, recommendations: plan.agentRecommendations }
+        payload: { goalId, recommendations: (plan.dynamicAgents || []).map(a => ({ agentRole: a.role, reason: a.description })) }
       });
 
       await eventEngine.publish({
         type: "C_SUITE_SELECTED",
-        payload: { goalId, selected: plan.selectedAgents }
-      });
-
-      await eventEngine.publish({
-        type: "PLAN_CREATED",
-        payload: { goalId, tasks: plan.tasks }
+        payload: { goalId, selected: (plan.dynamicAgents || []).map(a => a.role) }
       });
 
       const allTasks: any[] = [];
       const executivesList: any[] = [];
       const provisionedAgents = new Map<string, string>(); // role to ID
       
-      // Provision C-Suite agents
-      for (const roleStr of plan.selectedAgents || []) {
-        const recommendation = (plan.agentRecommendations || []).find(r => r.agentRole === roleStr);
-        const execReason = recommendation ? recommendation.reason : "Selected by CEO orchestrator.";
-        const csuiteDef = getCSuiteRole(roleStr);
+      // Heuristic validation: filter out meta-agents if the user's actual goal isn't about orchestration
+      const isOrchestrationGoal = /orchestration framework|agent orchestration|multi-agent platform|workflow engine|agent workflow/i.test(goalDescription);
+      
+      const validatedAgents = (plan.dynamicAgents || []).filter(agent => {
+        const isMetaAgent = /orchestration|coordinator|workflow|agent manager|meta-agent|orchestrator/i.test(agent.role) || 
+                            /orchestration|coordinator|workflow|agent manager|meta-agent|orchestrator/i.test(agent.name);
         
-        if (!csuiteDef) {
-          console.error(`[VALIDATION] CEO selected invalid agent role: ${roleStr}. Rejecting assignment.`);
-          continue;
+        if (isMetaAgent && !isOrchestrationGoal) {
+          console.warn(`[VALIDATION] Rejected meta-agent '${agent.role}' because the primary goal is not orchestration-related.`);
+          return false;
         }
+        return true;
+      });
 
-        const finalRole = csuiteDef.role;
-        const finalDef = csuiteDef;
+      plan.dynamicAgents = validatedAgents;
 
-        // Check if we can route to an existing agent in this project with this role
+      // Provision Dynamic agents
+      for (const dynAgent of plan.dynamicAgents || []) {
+        const finalRole = dynAgent.role;
+
+        // Check if we can route to an existing agent in this project with this exact role
         let agentId = "";
         const existingAgents = await agentService.listAgents();
-        const existingInProject = existingAgents.find((a: any) => a.projectId === projectId && a.role === finalDef.name);
+        const existingInProject = existingAgents.find((a: any) => a.projectId === projectId && a.role === finalRole);
 
         if (existingInProject) {
           agentId = existingInProject.id;
         } else {
-          // Create the C-Suite executive for this project
+          // Create the dynamic specialist for this project
           const newAgent = await agentService.createAgent({
             projectId: projectId || undefined,
-            name: finalRole,
-            role: finalDef.name,
-            type: "executive",
+            name: dynAgent.name,
+            role: finalRole,
+            type: "dynamic",
             isDefault: false,
             adapterType: "nvidia",
             status: "ready",
-            systemInstructions: finalDef.description,
-            capabilities: finalDef.capabilities
+            systemInstructions: dynAgent.systemPrompt,
+            capabilities: dynAgent.capabilities
           });
           agentId = newAgent.id;
         }
@@ -158,97 +159,67 @@ export class CEOAgent {
         provisionedAgents.set(finalRole, agentId);
         
         executivesList.push({
-          name: finalRole,
-          role: finalDef.name,
-          capabilities: finalDef.capabilities,
-          reason: execReason,
+          name: dynAgent.name,
+          role: finalRole,
+          capabilities: dynAgent.capabilities,
+          reason: dynAgent.description,
           id: agentId
         });
       }
 
-      // Create role to Task mapping
-      const roleToTaskId = new Map<string, string>();
-      for (const task of plan.tasks || []) {
-        const csuiteDef = getCSuiteRole(task.assignedAgent);
-        if (!csuiteDef) continue;
-        const finalRole = csuiteDef.role;
-        roleToTaskId.set(finalRole, task.id);
-      }
-
-      // Process dependencies
-      if (plan.dependencies && Array.isArray(plan.dependencies)) {
-        for (const dep of plan.dependencies) {
-          const fromRole = getCSuiteRole(dep.from)?.role || dep.from;
-          const toRole = getCSuiteRole(dep.to)?.role || dep.to;
+      // Process flat tasks array from dynamicAgents
+      for (const dynAgent of plan.dynamicAgents || []) {
+        const agentId = provisionedAgents.get(dynAgent.role) || ceoId;
+        
+        for (const task of dynAgent.tasks || []) {
+          const taskId = (task as any).id || randomUUID();
           
-          const fromTaskId = roleToTaskId.get(fromRole);
-          const toTaskId = roleToTaskId.get(toRole);
+          await db.insert(tasks).values({
+            id: taskId,
+            projectId: projectId || null,
+            goalId: goalId,
+            title: task.title,
+            description: task.description || "",
+            assigneeAgentId: agentId,
+            dependencies: JSON.stringify(task.dependencies || []),
+            requiredCapabilities: JSON.stringify(dynAgent.capabilities || []),
+            status: 'pending',
+            createdAt: new Date(),
+            updatedAt: new Date()
+          });
           
-          if (fromTaskId && toTaskId) {
-            // Find the "to" task and add the "from" task to its dependencies array
-            const toTask = plan.tasks.find((t: any) => t.id === toTaskId);
-            if (toTask) {
-              if (!toTask.dependencies) toTask.dependencies = [];
-              if (!toTask.dependencies.includes(fromTaskId)) {
-                toTask.dependencies.push(fromTaskId);
-              }
+          allTasks.push({
+            ...task,
+            id: taskId,
+            assignedAgent: dynAgent.role,
+            assigneeAgentId: agentId,
+            priority: dynAgent.priority || "required",
+            expectedOutput: "Complete the defined objective."
+          });
+          
+          // Register capabilities if any
+          for (const capName of (dynAgent.capabilities || [])) {
+            const existing = await capabilityRegistry.getCapability(capName);
+            if (!existing) {
+              await capabilityRegistry.registerCapability({
+                name: capName,
+                description: `Dynamically identified capability: ${capName}`,
+                inputSchema: { type: "object", properties: { input: { type: "string" } } }
+              });
             }
           }
         }
       }
 
-      // Process flat tasks array
-      for (const task of plan.tasks || []) {
-        const csuiteDef = getCSuiteRole(task.assignedAgent);
-        if (!csuiteDef) {
-          console.error(`[VALIDATION] Skipping task creation for invalid agent: ${task.assignedAgent}`);
-          continue;
-        }
-        const finalRole = csuiteDef.role;
-        
-        const agentId = provisionedAgents.get(finalRole) || ceoId;
-        const taskId = task.id || randomUUID();
-        
-        await db.insert(tasks).values({
-          id: taskId,
-          projectId: projectId || null,
-          goalId: goalId,
-          title: task.title,
-          description: task.description || "",
-          assigneeAgentId: agentId,
-          dependencies: JSON.stringify(task.dependencies || []),
-          requiredCapabilities: JSON.stringify(task.requiredCapabilities || []),
-          status: 'pending',
-          createdAt: new Date(),
-          updatedAt: new Date()
-        });
-        
-        allTasks.push({
-          ...task,
-          id: taskId,
-          assignedAgent: finalRole,
-          assigneeAgentId: agentId,
-          priority: task.priority || "normal",
-          expectedOutput: task.expectedOutput || "Complete the defined objective."
-        });
-        
-        // Register capabilities if any
-        for (const capName of (task.requiredCapabilities || [])) {
-          const existing = await capabilityRegistry.getCapability(capName);
-          if (!existing) {
-            await capabilityRegistry.registerCapability({
-              name: capName,
-              description: `Dynamically identified capability: ${capName}`,
-              inputSchema: { type: "object", properties: { input: { type: "string" } } }
-            });
-          }
-        }
-      }
+      await eventEngine.publish({
+        type: "PLAN_CREATED",
+        payload: { goalId, tasks: allTasks }
+      });
 
       return {
         projectId,
         goalId,
-        agents: executivesList, // Pass C-Suite executives list to UI
+        agents: executivesList, // Pass dynamic agents list to UI
         tasks: allTasks,
         requiredCapabilities: executivesList.flatMap((e: any) => e.capabilities)
       };

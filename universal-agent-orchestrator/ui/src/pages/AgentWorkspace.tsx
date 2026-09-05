@@ -17,10 +17,12 @@ export default function AgentWorkspace() {
   const loadData = async () => {
     try {
       setLoading(true);
-      const [allAgents, allTasks, agentMessages] = await Promise.all([
+      const [allAgents, allTasks, agentMessages, allMissions, allGoals] = await Promise.all([
         apiClient.getAgents(project?.id),
         apiClient.getTasks(project?.id),
-        agentId ? apiClient.getMessages(agentId) : Promise.resolve([])
+        agentId ? apiClient.getMessages(agentId) : Promise.resolve([]),
+        apiClient.getMissions(project?.id),
+        apiClient.getGoals(project?.id)
       ]);
       
       const foundAgent = allAgents.find((a: any) => a.id === agentId);
@@ -30,6 +32,11 @@ export default function AgentWorkspace() {
         const agentTasks = allTasks.filter((t: any) => t.assignedAgent === foundAgent.name || t.assigneeAgentId === foundAgent.id);
         setTasks(agentTasks);
       }
+      
+      const oldestMission = allMissions.length > 0 ? [...allMissions].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0] : null;
+      const oldestGoal = allGoals.length > 0 ? [...allGoals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0] : null;
+      
+      (window as any)._workspaceContext = { mission: oldestMission?.description, goal: oldestGoal?.description };
       
       setMessages(agentMessages.map((m: any) => ({
         role: m.sender === 'USER' ? 'user' : 'agent',
@@ -142,6 +149,34 @@ export default function AgentWorkspace() {
       {/* Main Content Area */}
       <div className="flex-1 overflow-y-auto pr-2 pb-32 space-y-8 hide-scrollbar">
         
+        {/* Context Details */}
+        <div className="bg-surface-white border border-border-subtle rounded-2xl p-5 shadow-sm">
+          <details className="group cursor-pointer">
+            <summary className="font-bold text-sm text-dark-text uppercase tracking-wider mb-2 flex items-center outline-none">
+              <span className="flex-1">Dynamic Agent Context</span>
+              <span className="text-brand-blue group-open:rotate-180 transition-transform">▼</span>
+            </summary>
+            <div className="pt-4 space-y-4 text-sm border-t border-border-subtle mt-2">
+              <div>
+                <strong className="text-secondary-text">Project:</strong> 
+                <p className="text-dark-text mt-1">{project?.name || 'N/A'}</p>
+              </div>
+              <div>
+                <strong className="text-secondary-text">Project Mission:</strong> 
+                <p className="text-dark-text mt-1">{(window as any)._workspaceContext?.mission || mission?.description || 'N/A'}</p>
+              </div>
+              <div>
+                <strong className="text-secondary-text">Original User Problem / CEO Objective:</strong> 
+                <p className="text-dark-text mt-1">{(window as any)._workspaceContext?.goal || plan?.analysis || 'N/A'}</p>
+              </div>
+              <div>
+                <strong className="text-secondary-text">Agent System Instructions / Responsibility:</strong> 
+                <p className="text-dark-text mt-1 whitespace-pre-wrap">{agent.systemInstructions || 'N/A'}</p>
+              </div>
+            </div>
+          </details>
+        </div>
+
         {/* Progress & Stats Bar */}
         <div className="bg-surface-white border border-border-subtle rounded-2xl p-5 shadow-sm">
           <div className="flex items-center justify-between text-xs font-medium text-secondary-text mb-3 uppercase tracking-wider">
@@ -189,28 +224,7 @@ export default function AgentWorkspace() {
         {/* Chat History & Objective */}
         <div className="space-y-6 pt-4">
           
-          {/* Objective Message (Mocked as CEO) */}
-          <div className="flex justify-start">
-            <div className="w-full bg-surface-white border border-border-subtle rounded-2xl p-6 shadow-sm">
-              <div className="flex items-center space-x-2 mb-4">
-                <div className="w-6 h-6 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent text-[10px]">
-                  CEO
-                </div>
-                <span className="font-bold text-xs uppercase tracking-wider text-secondary-text">CEO</span>
-              </div>
-              <h3 className="text-dark-text font-bold text-lg mb-2">Objective</h3>
-              <p className="text-secondary-text text-sm leading-relaxed mb-6">
-                {agent.systemInstructions || "Execute assigned capabilities and respond to user directives."}
-              </p>
-              <div>
-                <h4 className="text-sm font-bold text-dark-text mb-2">Collaborative Lead</h4>
-                <ul className="text-sm text-secondary-text space-y-1 list-disc list-inside marker:text-tertiary-text">
-                  <li>{agent.name} (Primary)</li>
-                  <li>CEO (Orchestrator)</li>
-                </ul>
-              </div>
-            </div>
-          </div>
+
             {messages.map((msg, i) => (
               <div key={i} className={`flex ${msg.role === 'user' ? 'justify-end' : 'justify-start'}`}>
                 <div className={`max-w-full lg:max-w-[80%] rounded-2xl p-5 ${msg.role === 'user' ? 'bg-brand-blue text-surface-white' : 'bg-surface-white border border-border-subtle text-dark-text shadow-sm'}`}>

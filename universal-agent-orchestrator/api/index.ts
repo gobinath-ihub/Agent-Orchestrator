@@ -35,7 +35,8 @@ export class OrchestrationAPI {
         isDefault: true,
         adapterType: "nvidia",
         status: "ready",
-        capabilities: ["orchestration", "planning"]
+        capabilities: ["orchestration", "planning"],
+        systemInstructions: require("fs").readFileSync(require("path").join(process.cwd(), "CEO_INSTRUCTIONS.md"), "utf-8")
       });
     }
 

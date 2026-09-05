@@ -45,6 +45,10 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
         // 2. Generate plan
         const generatedPlan = await apiClient.planGoal(goal, project.id, mission.id);
         setPlan(generatedPlan);
+        
+        // 3. Execute plan
+        await apiClient.executePlan(generatedPlan);
+        
         clearInterval(interval);
         setTimeout(onNext, 1000); // give it a sec before transitioning
       } catch (err: any) {

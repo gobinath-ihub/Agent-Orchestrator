@@ -1,3 +1,4 @@
+import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import { api } from './api';
@@ -135,9 +136,9 @@ app.get('/api/goals', async (req, res) => {
 
 app.post('/api/plan', async (req, res) => {
   try {
-    const { description, projectId, missionId } = req.body;
+    const { description, projectId, missionId, existingGoalId } = req.body;
     if (!description) return res.status(400).json({ error: "description is required" });
-    const plan = await api.planGoal(description, projectId, missionId);
+    const plan = await api.planGoal(description, projectId, missionId, existingGoalId);
     res.json(plan);
   } catch (error: any) {
     res.status(500).json({ error: error.message });

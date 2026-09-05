@@ -9,6 +9,7 @@ import { ChevronDown, Search, User, Bot, Check } from 'lucide-react';
 
 export default function Dashboard() {
   const [goals, setGoals] = useState<any[]>([]);
+  const [missions, setMissions] = useState<any[]>([]);
   const [agents, setAgents] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
@@ -25,13 +26,15 @@ export default function Dashboard() {
   const loadData = async () => {
     try {
       const pId = project?.id;
-      const [g, a, t, e] = await Promise.all([
+      const [g, a, t, e, m] = await Promise.all([
         apiClient.getGoals(pId),
         apiClient.getAgents(pId),
         apiClient.getTasks(pId),
-        apiClient.getEvents(pId)
+        apiClient.getEvents(pId),
+        apiClient.getMissions(pId)
       ]);
       setGoals(g);
+      setMissions(m);
       setAgents(a);
       setTasks(t);
       setEvents(e);
@@ -183,11 +186,7 @@ export default function Dashboard() {
   return (
     <div className="p-8 space-y-8">
       {/* Top Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-        <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
-          <h3 className="text-muted-foreground font-medium mb-2">Active Goals</h3>
-          <p className="text-4xl font-bold text-foreground">{goals.length}</p>
-        </div>
+      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
           <h3 className="text-muted-foreground font-medium mb-2">Active Agents</h3>
           <p className="text-4xl font-bold text-foreground">{agents.length}</p>
@@ -288,13 +287,31 @@ export default function Dashboard() {
       
 
       {/* Project Context Header */}
-      <div className="bg-card border border-border p-6 rounded-xl shadow-sm flex flex-col gap-3">
+      <div className="bg-card border border-border p-6 rounded-xl shadow-sm flex flex-col gap-4">
         <h2 className="text-xl font-bold text-primary">{project?.name || 'Active Project'}</h2>
-        <div>
-          <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Current Goal</span>
-          <p className="font-medium mt-1 text-foreground">
-            {mission?.description || 'N/A'}
-          </p>
+        
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+          {/* Goal Section */}
+          <div className="md:border-r border-border md:pr-6">
+            <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Project Goal</span>
+            <p className="font-medium mt-1 text-foreground">
+              {missions.length > 0 
+                ? [...missions].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description 
+                : (mission?.description || (goals.length > 0 
+                    ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description 
+                    : (goal?.description || 'N/A')))}
+            </p>
+          </div>
+          
+          {/* Task Section */}
+          <div>
+            <span className="text-xs uppercase font-bold text-brand-blue tracking-wider">Current Task</span>
+            <p className="font-medium mt-1 text-foreground">
+              {tasks.length > 0 
+                ? [...tasks].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0].description || [...tasks].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0].title
+                : 'No active tasks'}
+            </p>
+          </div>
         </div>
       </div>
 

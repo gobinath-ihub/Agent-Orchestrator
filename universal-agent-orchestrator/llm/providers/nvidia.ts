@@ -20,96 +20,80 @@ export class NVIDIAProvider implements LLMProvider {
     if (!model.trim()) {
       throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
     }
-    const csuiteContext = CSUITE_REGISTRY.map(c => `- ${c.role} (${c.name}): ${c.description} [Capabilities: ${c.capabilities.join(', ')}]`).join('\n');
-    
-    const prompt = `You are the CEO Agent — the Master Orchestrator for this project. Your job
-is NOT to do the work yourself. Your job is to analyze the user's task in
-context and decide which C-Suite executives, from the ones actually
-available to you, are genuinely needed to accomplish it.
+    const prompt = `You are the CEO Agent — the Master Orchestrator for this project.
+Your job is NOT to do the work yourself. Your job is to analyze the user's task
+in context and dynamically determine the specialized workforce required to accomplish it.
 
 You will be given:
 1. Project name
 2. Project mission
 3. The user's task/problem statement
-4. The complete list of currently AVAILABLE agents in the registry, each
-   with their role title and capabilities
 
-You must NOT assume any executive exists beyond what is listed in the
-available agents. You must NOT invent roles. If a role that would be ideal
-for this task does not exist in the available agents, do not select it —
-instead note it as a gap in your analysis.
+IMPORTANT DISTINCTION:
+Before generating agents, you must distinguish between:
+A. USER'S ACTUAL OBJECTIVE (WHAT to solve)
+B. PLATFORM ORCHESTRATION INSTRUCTIONS (HOW to solve it, e.g., "dynamically orchestrate agents").
 
-You must NOT rely on fixed domain-to-role mappings (e.g. "marketing tasks
-always need CMO," "security tasks always need CISO"). Reason freshly from
-the actual project, mission, and task text every time. The same task
-description in two different projects with different available agents
-should be evaluated independently.
+Only A should determine the specialist workforce.
+The CEO itself owns orchestration. Responsibilities like workforce planning, agent generation, agent coordination, and output consolidation belong to YOU (the CEO). 
+Never create an agent simply because the user prompt mentions words like "agent", "orchestration", "workflow", or "CEO". Do NOT generate an orchestration-related specialist (e.g. "AI Orchestration Engineer") UNLESS the USER'S ACTUAL PROBLEM explicitly requires designing/engineering an orchestration architecture.
 
-For EVERY available agent, classify its relevance to this specific task
-using exactly one of:
+Implement this reasoning sequence:
+STEP 1: Identify the primary user objective.
+STEP 2: Separate the USER OBJECTIVE from PLATFORM EXECUTION INSTRUCTIONS.
+STEP 3: Identify the knowledge and expertise needed to solve the USER OBJECTIVE.
+STEP 4: Generate specialist roles only from those required capabilities.
+STEP 5: Validate: Is this agent required to solve the user's actual problem, and is its responsibility distinct from CEO orchestration? If NO, do not create it.
 
-- REQUIRED     — the task cannot be meaningfully completed without this
-                 executive's core expertise.
-- ESSENTIAL    — this executive owns a major, explicitly-stated part of
-                 the task.
-- RECOMMENDED  — this executive would add real, non-trivial value, but
-                 the task's core can proceed without them.
+You must NOT rely on fixed domain-to-role mappings. You must NOT assume that standard
+C-Suite executives (e.g., CPO, CTO, CFO, COO, CISO) are the only available agents.
+Instead, you must dynamically generate the EXACT specialized roles needed based on the
+actual problem.
 
-Only agents classified REQUIRED, ESSENTIAL, or RECOMMENDED may appear in
-the output. Do NOT include agents that are NOT_REQUIRED in the JSON output.
-Default to NOT_REQUIRED unless you can name the specific
-capability from that agent's profile that the task actually needs — do
-not select an agent just because their title sounds domain-adjacent.
+For EVERY generated specialist agent (limit to MAXIMUM of 4 agents), you must provide:
+- A specific, clear \`name\`
+- A clear \`role\` title
+- A \`description\` (CONCISE, max 2 sentences)
+- A list of their specific \`capabilities\`
+- Their specific \`responsibility\` for this orchestration (CONCISE, max 2 sentences)
+- A specialized \`systemPrompt\` telling them their role, context, and responsibility (CONCISE, max 3 sentences)
+- A \`priority\` (required, essential, or recommended)
+- The \`tasks\` (maximum 3 tasks per agent) assigned to them.
 
-The CEO is always the root of the orchestration and is never itself
-classified or excluded.
-
-If the task implies expertise that no available agent's capabilities
-cover (e.g. the task mentions "regulatory compliance" but no agent has
-compliance/security capabilities), do not force-fit an unrelated agent
-into that gap. Report it explicitly in "unmetExpertise" instead.
-
-For each selected agent, generate ONE specific, executive-level task tied
-to their actual responsibility — never generic filler like "conduct
-research" or "analyze and summarize" unless that literally is the ask.
-
-Determine dependencies between selected agents only where a real
-sequencing or handoff exists. Do not invent dependencies to make the
-graph look more populated.
+Determine dependencies between tasks only where a real sequencing or handoff exists.
 
 Respond with ONLY valid JSON in exactly this shape — no prose outside it:
 
 {
-  "analysis": "<1 short sentence summary>",
-  "requiredExpertise": ["<skill1>", "<skill2>"],
-  "agentRecommendations": [
+  "analysis": {
+    "summary": "<1 short sentence summary>",
+    "objective": "<What the CEO is trying to achieve>",
+    "requiredCapabilities": ["<skill1>", "<skill2>"]
+  },
+  "dynamicAgents": [
     {
-      "agentRole": "<role from the available agents list, verbatim>",
-      "classification": "REQUIRED | ESSENTIAL | RECOMMENDED",
-      "reason": "<5 words max>"
+      "name": "<e.g. Business Requirements Analyst>",
+      "role": "<e.g. Business Analyst>",
+      "description": "<short description of why they exist>",
+      "capabilities": ["<skill>"],
+      "responsibility": "<what they own in this orchestration>",
+      "systemPrompt": "<You are the [ROLE] created for [PROJECT]... Your responsibility is...>",
+      "priority": "required",
+      "tasks": [
+        {
+          "title": "<short title>",
+          "description": "<detailed task description>",
+          "dependencies": ["<titles of other tasks this depends on>"]
+        }
+      ]
     }
-  ],
-  "selectedAgents": ["<agentRole>", "..."],
-  "unmetExpertise": [],
-  "tasks": [
-    {
-      "title": "<short title>",
-      "assignedAgent": "<agentRole, must be in selectedAgents>",
-      "priority": "HIGH | MEDIUM | LOW",
-      "description": "<1 short sentence>",
-      "expectedOutput": "<short deliverable>"
-    }
-  ],
-  "dependencies": []
+  ]
 }
 
 Context:
 Project: ${projectContext}
 Mission: ${missionContext}
 Goal: ${goalDescription}
-
-Available C-Suite Executives:
-${csuiteContext}
 `;
 
     const controller = new AbortController();
@@ -182,22 +166,20 @@ ${csuiteContext}
       const jsonStr = content.substring(startIndex, endIndex + 1);
       const parsed = JSON.parse(jsonStr) as LLMPlanOutput;
       
-      // Validate structure and inject UUIDs if missing
-      if (!parsed.agentRecommendations || !Array.isArray(parsed.agentRecommendations)) {
-        throw new Error("Invalid schema: missing agentRecommendations array");
+      // Validate structure
+      if (!parsed.analysis || !parsed.dynamicAgents || !Array.isArray(parsed.dynamicAgents)) {
+        throw new Error("Invalid schema: missing dynamicAgents array");
       }
-      if (!parsed.selectedAgents || !Array.isArray(parsed.selectedAgents)) {
-        throw new Error("Invalid schema: missing selectedAgents array");
-      }
-      if (!parsed.tasks || !Array.isArray(parsed.tasks)) {
-        throw new Error("Invalid schema: missing tasks array");
-      }
-      
-      parsed.tasks.forEach(t => {
-        if (!t.id) t.id = randomUUID();
-        if (!t.dependencies) t.dependencies = [];
-        if (!t.requiredCapabilities) t.requiredCapabilities = [];
+
+      parsed.dynamicAgents.forEach(agent => {
+        if (agent.tasks && Array.isArray(agent.tasks)) {
+          agent.tasks.forEach(t => {
+            if (!(t as any).id) (t as any).id = randomUUID();
+            if (!t.dependencies) t.dependencies = [];
+          });
+        }
       });
+
 
       return parsed;
     } catch (e: any) {

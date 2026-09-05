@@ -82,9 +82,14 @@ export default function Agents() {
               const isCEO = agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Officer');
               return (
               <tr key={agent.id} className={`transition-colors ${isCEO ? 'bg-primary/5 hover:bg-primary/10' : 'hover:bg-muted/20'}`}>
-                <td className="p-4 font-medium flex items-center">
-                  {agent.name}
-                  {isCEO && <span className="ml-2 text-[10px] uppercase tracking-wider bg-primary text-primary-foreground px-2 py-0.5 rounded-full">DEFAULT ORCHESTRATOR</span>}
+                <td className="p-4 font-medium flex flex-col items-start gap-1">
+                  <div className="flex items-center gap-2">
+                    {agent.name}
+                    {isCEO && <span className="text-[10px] uppercase tracking-wider bg-primary text-primary-foreground px-2 py-0.5 rounded-full">DEFAULT ORCHESTRATOR</span>}
+                  </div>
+                  <span className="text-xs text-muted-foreground">
+                    Type: {isCEO ? 'System Agent' : (agent.type === 'dynamic' ? 'Dynamic Agent' : 'Agent Template')}
+                  </span>
                 </td>
                 <td className="p-4 text-muted-foreground">{agent.role}</td>
                 <td className="p-4">

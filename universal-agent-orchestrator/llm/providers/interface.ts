@@ -1,25 +1,22 @@
 export interface LLMPlanOutput {
-  analysis: string;
-  requiredExpertise: string[];
-  agentRecommendations: {
-    agentRole: string;
-    classification: string;
-    reason: string;
-  }[];
-  selectedAgents: string[];
-  unmetExpertise?: {
-    capability: string;
-    note: string;
-  }[];
-  tasks: {
-    id: string;
-    title: string;
+  analysis: {
+    summary: string;
+    objective: string;
+    requiredCapabilities: string[];
+  };
+  dynamicAgents: {
+    name: string;
+    role: string;
     description: string;
-    assignedAgent: string;
-    requiredCapabilities?: string[];
-    dependencies?: string[];
-    priority?: string;
-    expectedOutput?: string;
+    capabilities: string[];
+    responsibility: string;
+    systemPrompt: string;
+    priority: "required" | "essential" | "recommended";
+    tasks: {
+      title: string;
+      description: string;
+      dependencies: string[];
+    }[];
   }[];
   dependencies?: {
     from: string;

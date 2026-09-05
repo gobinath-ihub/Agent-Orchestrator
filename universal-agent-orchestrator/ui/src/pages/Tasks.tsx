@@ -39,7 +39,7 @@ export default function Tasks() {
             </tr>
           </thead>
           <tbody className="divide-y divide-border">
-            {tasks.map(task => (
+            {tasks.filter(task => task.assigneeAgentId && getAgent(task.assigneeAgentId)).map(task => (
               <tr key={task.id} onClick={() => navigate(`/tasks/${task.id}`)} className="hover:bg-muted/20 transition-colors cursor-pointer group">
                 <td className="p-4 font-medium group-hover:text-primary transition-colors">{task.title}</td>
                 <td className="p-4">
@@ -78,9 +78,9 @@ export default function Tasks() {
                 </td>
               </tr>
             ))}
-            {tasks.length === 0 && (
+            {tasks.filter(task => task.assigneeAgentId && getAgent(task.assigneeAgentId)).length === 0 && (
               <tr>
-                <td colSpan={4} className="p-8 text-center text-muted-foreground">No tasks yet. Start an orchestration to create tasks.</td>
+                <td colSpan={4} className="p-8 text-center text-muted-foreground">No assigned tasks yet. Start an orchestration to create tasks.</td>
               </tr>
             )}
           </tbody>

@@ -6,17 +6,20 @@ export default function ProjectSetup({ onNext }: { onNext: () => void }) {
   const { setProject } = useOnboarding();
   const [name, setName] = useState('');
   const [loading, setLoading] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!name) return;
     setLoading(true);
+    setError(null);
     try {
       const project = await apiClient.createProject(name);
       setProject(project);
       onNext();
-    } catch (err) {
+    } catch (err: any) {
       console.error(err);
+      setError("Failed to connect to server. Is the backend running?");
     } finally {
       setLoading(false);
     }
@@ -42,6 +45,12 @@ export default function ProjectSetup({ onNext }: { onNext: () => void }) {
               autoFocus
             />
           </div>
+          
+          {error && (
+            <div className="text-red-500 text-sm font-medium bg-red-500/10 p-3 rounded-lg border border-red-500/20">
+              {error}
+            </div>
+          )}
           
           <button
             type="submit"
