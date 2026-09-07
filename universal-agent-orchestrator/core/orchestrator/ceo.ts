@@ -9,6 +9,26 @@ import { llmFactory } from "../../llm";
 import { getCSuiteRole } from "../../registry/agents/csuite";
 import { agentService } from "../../registry/agents";
 
+function getWords(text: string): Set<string> {
+  const normalized = (text || "").toLowerCase().replace(/[^\w\s]/g, "");
+  const words = normalized.split(/\s+/).filter(w => w.length > 2 && !['and', 'the', 'for', 'with', 'this', 'that', 'from'].includes(w));
+  return new Set(words);
+}
+
+function computeSimilarity(textA: string, textB: string): number {
+  const setA = getWords(textA);
+  const setB = getWords(textB);
+  if (setA.size === 0 && setB.size === 0) return 1;
+  if (setA.size === 0 || setB.size === 0) return 0;
+  
+  let intersection = 0;
+  for (const word of setA) {
+    if (setB.has(word)) intersection++;
+  }
+  const union = setA.size + setB.size - intersection;
+  return intersection / union;
+}
+
 export class CEOAgent {
   async planGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string): Promise<WorkflowTemplate> {
     const goalId = existingGoalId || randomUUID();
@@ -167,35 +187,102 @@ export class CEOAgent {
         });
       }
 
+      // Fetch existing tasks to prevent duplication and overlapping
+      const existingTasks = await db.select().from(tasks).where(eq(tasks.goalId, goalId)).all();
+      
       // Process flat tasks array from dynamicAgents
       for (const dynAgent of plan.dynamicAgents || []) {
         const agentId = provisionedAgents.get(dynAgent.role) || ceoId;
         
         for (const task of dynAgent.tasks || []) {
-          const taskId = (task as any).id || randomUUID();
+          // Check for exact existing ID or semantic overlap
+          const proposedSig = `${task.title} ${task.description || ""}`;
           
-          await db.insert(tasks).values({
-            id: taskId,
-            projectId: projectId || null,
-            goalId: goalId,
-            title: task.title,
-            description: task.description || "",
-            assigneeAgentId: agentId,
-            dependencies: JSON.stringify(task.dependencies || []),
-            requiredCapabilities: JSON.stringify(dynAgent.capabilities || []),
-            status: 'pending',
-            createdAt: new Date(),
-            updatedAt: new Date()
-          });
+          let matchedExistingTask = null;
           
-          allTasks.push({
-            ...task,
-            id: taskId,
-            assignedAgent: dynAgent.role,
-            assigneeAgentId: agentId,
-            priority: dynAgent.priority || "required",
-            expectedOutput: "Complete the defined objective."
-          });
+          for (const existing of existingTasks) {
+            // First check if assigned agent matches (to scope the similarity check)
+            if (existing.assigneeAgentId !== agentId) continue;
+            
+            const existingSig = `${existing.title} ${existing.description || ""}`;
+            const similarity = computeSimilarity(proposedSig, existingSig);
+            
+            // Threshold for semantic overlap
+            if (similarity > 0.6) {
+              matchedExistingTask = existing;
+              break;
+            }
+          }
+          
+          let finalTaskId = "";
+          
+          if (matchedExistingTask) {
+             console.log(`[VALIDATION] Reusing existing task '${matchedExistingTask.title}' instead of creating duplicate '${task.title}'`);
+             finalTaskId = matchedExistingTask.id;
+             
+             // Update dependencies if needed (merge them)
+             const existingDeps = JSON.parse(matchedExistingTask.dependencies || "[]");
+             const newDeps = [...new Set([...existingDeps, ...(task.dependencies || [])])];
+             
+             await db.update(tasks)
+               .set({ dependencies: JSON.stringify(newDeps), updatedAt: new Date() })
+               .where(eq(tasks.id, finalTaskId));
+               
+             allTasks.push({
+               ...task, // use the new generated metadata
+               id: finalTaskId,
+               assignedAgent: dynAgent.role,
+               assigneeAgentId: agentId,
+               priority: dynAgent.priority || "required",
+               expectedOutput: "Complete the defined objective.",
+               status: matchedExistingTask.status // Preserve existing status
+             });
+             
+          } else {
+             finalTaskId = (task as any).id || randomUUID();
+             
+             await db.insert(tasks).values({
+               id: finalTaskId,
+               projectId: projectId || null,
+               goalId: goalId,
+               title: task.title,
+               description: task.description || "",
+               assigneeAgentId: agentId,
+               dependencies: JSON.stringify(task.dependencies || []),
+               requiredCapabilities: JSON.stringify(dynAgent.capabilities || []),
+               status: 'pending',
+               createdAt: new Date(),
+               updatedAt: new Date()
+             });
+             
+             allTasks.push({
+               ...task,
+               id: finalTaskId,
+               assignedAgent: dynAgent.role,
+               assigneeAgentId: agentId,
+               priority: dynAgent.priority || "required",
+               expectedOutput: "Complete the defined objective."
+             });
+             
+             // Add to existingTasks to prevent duplicates *within* the same generation run
+             existingTasks.push({
+               id: finalTaskId,
+               projectId: projectId || null,
+               goalId: goalId,
+               workflowId: null,
+               parentId: null,
+               title: task.title,
+               description: task.description || "",
+               status: "pending",
+               assigneeAgentId: agentId,
+               requiredCapabilities: JSON.stringify(dynAgent.capabilities || []),
+               dependencies: JSON.stringify(task.dependencies || []),
+               createdAt: new Date(),
+               updatedAt: new Date(),
+               startedAt: null,
+               completedAt: null
+             });
+          }
           
           // Register capabilities if any
           for (const capName of (dynAgent.capabilities || [])) {
