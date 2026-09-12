@@ -4,10 +4,10 @@ export interface LLMPlanOutput {
     objective: string;
     requiredCapabilities: string[];
   };
-  dynamicAgents: {
-    name: string;
+  cSuiteLeaders: {
     role: string;
-    description: string;
+    name: string;
+    reasoning: string;
     capabilities: string[];
     responsibility: string;
     systemPrompt: string;
@@ -17,11 +17,6 @@ export interface LLMPlanOutput {
       description: string;
       dependencies: string[];
     }[];
-  }[];
-  dependencies?: {
-    from: string;
-    to: string;
-    reason: string;
   }[];
 }
 

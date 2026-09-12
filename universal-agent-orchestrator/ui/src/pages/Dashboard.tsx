@@ -38,31 +38,31 @@ export default function Dashboard() {
       setAgents(a);
       setTasks(t);
       setEvents(e);
-      
+
       const defaultCeo = a.find((agent: any) => agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Officer'));
-      
+
       const newNodes: Node[] = [];
       const newEdges: Edge[] = [];
       const provisionedAgents = new Map();
 
-        if (defaultCeo) {
-          const ceoLabel = (
-            <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64">
-              <div className="w-10 h-10 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent relative shrink-0">
-                {defaultCeo.name.substring(0, 3)}
-                <span className="absolute bottom-0 right-0 w-3 h-3 bg-success rounded-full border-2 border-surface-white"></span>
-              </div>
-              <div className="overflow-hidden">
-                 <div className="text-dark-text font-bold text-sm truncate">{defaultCeo.name}</div>
-                 <div className="text-secondary-text text-xs truncate">{defaultCeo.role}</div>
-              </div>
+      if (defaultCeo) {
+        const ceoLabel = (
+          <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64">
+            <div className="w-10 h-10 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent relative shrink-0">
+              {defaultCeo.name.substring(0, 3)}
+              <span className="absolute bottom-0 right-0 w-3 h-3 bg-success rounded-full border-2 border-surface-white"></span>
             </div>
-          );
+            <div className="overflow-hidden">
+              <div className="text-dark-text font-bold text-sm truncate">{defaultCeo.name}</div>
+              <div className="text-secondary-text text-xs truncate">{defaultCeo.role}</div>
+            </div>
+          </div>
+        );
 
-        newNodes.push({ 
-          id: 'ceo', 
+        newNodes.push({
+          id: 'ceo',
           position: { x: 250 - 128, y: 0 }, // centering w-64 (256px)
-          data: { label: ceoLabel }, 
+          data: { label: ceoLabel },
           style: { padding: 0, border: 'none', background: 'transparent' }
         });
       } else {
@@ -70,33 +70,17 @@ export default function Dashboard() {
         newNodes.push({ id: 'ceo', position: { x: 250 - 100, y: 0 }, data: { label: 'CEO / ORCHESTRATOR' }, style: { backgroundColor: 'var(--color-brand-blue)', color: 'white', fontWeight: 'bold', padding: '10px', borderRadius: '12px', textAlign: 'center', width: 200 } });
       }
 
-      // Build DAG for the latest workflow based on C_SUITE_SELECTED event
-      let activeAgentIds = new Set<string>();
-      const latestSelectionEvent = [...e].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()).find(ev => ev.type === 'C_SUITE_SELECTED');
-      
-      if (latestSelectionEvent) {
-        const payload = typeof latestSelectionEvent.payload === 'string' ? JSON.parse(latestSelectionEvent.payload) : latestSelectionEvent.payload;
-        if (payload && Array.isArray(payload.selected)) {
-          payload.selected.forEach((roleStr: string) => {
-            const agent = a.find((ag: any) => ag.role === roleStr || ag.name.includes(roleStr) || roleStr.includes(ag.name));
-            if (agent) {
-              activeAgentIds.add(agent.id);
-            }
-          });
-        }
-      }
+      // Build DAG for all agents in the project
+      const projectExecutives = a.filter((agent: any) => agent.id !== defaultCeo?.id);
 
-      if (activeAgentIds.size > 0) {
-        // Filter out CEO, and ONLY show agents dynamically selected for the current workflow
-        const projectExecutives = a.filter((agent: any) => agent.id !== defaultCeo?.id && activeAgentIds.has(agent.id));
-        
+      if (projectExecutives.length > 0) {
         const totalExecs = projectExecutives.length;
         const spacing = 300;
         const startX = 250 - ((totalExecs - 1) * spacing) / 2;
 
         projectExecutives.forEach((exec: any, index: number) => {
           const execXOffset = startX + (index * spacing);
-          
+
           const label = (
             <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64 hover:border-brand-blue transition-colors">
               <div className="w-10 h-10 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent relative shrink-0">
@@ -104,8 +88,8 @@ export default function Dashboard() {
                 <span className="absolute bottom-0 right-0 w-3 h-3 bg-success rounded-full border-2 border-surface-white"></span>
               </div>
               <div className="overflow-hidden">
-                 <div className="text-dark-text font-bold text-sm truncate">{exec.name}</div>
-                 <div className="text-secondary-text text-xs truncate">{exec.role}</div>
+                <div className="text-dark-text font-bold text-sm truncate">{exec.name}</div>
+                <div className="text-secondary-text text-xs truncate">{exec.role}</div>
               </div>
             </div>
           );
@@ -116,12 +100,12 @@ export default function Dashboard() {
             data: { label },
             style: { padding: 0, border: 'none', background: 'transparent' }
           });
-          newEdges.push({ 
-            id: `e-ceo-${exec.id}`, 
-            source: 'ceo', 
-            target: exec.id, 
-            animated: true, 
-            style: { stroke: '#a0aec0', strokeWidth: 1.5 } 
+          newEdges.push({
+            id: `e-ceo-${exec.id}`,
+            source: 'ceo',
+            target: exec.id,
+            animated: true,
+            style: { stroke: '#a0aec0', strokeWidth: 1.5 }
           });
         });
       }
@@ -142,7 +126,7 @@ export default function Dashboard() {
   const handleCreateGoal = async (e?: React.FormEvent) => {
     if (e) e.preventDefault();
     if (!goalInput || !project?.id) return;
-    
+
     setIsOrchestrating(true);
     try {
       if (selectedAssignee === 'ceo') {
@@ -152,11 +136,18 @@ export default function Dashboard() {
       } else {
         const agent = agents.find(a => a.id === selectedAssignee);
         if (agent) {
+          const targetGoalId = goals[0]?.id || goal?.id;
+          if (!targetGoalId) {
+            alert("No active goal found. Please run an orchestration first.");
+            setIsOrchestrating(false);
+            return;
+          }
+
           await apiClient.createTask({
             title: `Task for ${agent.name}`,
             description: goalInput,
-            projectId: project.id,
-            goalId: goals[0]?.id || goal?.id,
+            projectId: project?.id,
+            goalId: targetGoalId,
             assigneeAgentId: agent.id,
             assignedAgent: agent.name,
             requiredCapabilities: []
@@ -167,7 +158,9 @@ export default function Dashboard() {
       await loadData();
     } catch (err: any) {
       console.error(err);
-      alert("Failed to assign task: " + err.message);
+      const errData = err.response?.data?.error;
+      const backendMessage = errData?.message || errData || err.message || "Unknown error occurred";
+      alert("Failed to assign task: " + backendMessage);
     } finally {
       setIsOrchestrating(false);
     }
@@ -213,7 +206,7 @@ export default function Dashboard() {
           />
           <div className="flex justify-between items-center">
             <div className="relative">
-              <div 
+              <div
                 onClick={() => !isOrchestrating && setIsDropdownOpen(!isDropdownOpen)}
                 className={`flex items-center gap-2 bg-background border border-border text-foreground rounded-lg px-4 py-2.5 font-medium cursor-pointer ${isOrchestrating ? 'opacity-50 cursor-not-allowed' : 'hover:border-primary/50'}`}
               >
@@ -229,7 +222,7 @@ export default function Dashboard() {
                   <div className="p-2 border-b border-border bg-card">
                     <div className="flex items-center bg-muted rounded px-3 py-1.5 border border-border">
                       <Search className="w-4 h-4 text-muted-foreground mr-2" />
-                      <input 
+                      <input
                         type="text"
                         placeholder="Search assignees..."
                         value={searchQuery}
@@ -241,7 +234,7 @@ export default function Dashboard() {
                   </div>
                   <div className="max-h-60 overflow-y-auto py-1 bg-card">
                     {(!searchQuery || "no assignee (ceo orchestration)".includes(searchQuery.toLowerCase())) && (
-                      <div 
+                      <div
                         onClick={() => { setSelectedAssignee('ceo'); setIsDropdownOpen(false); setSearchQuery(''); }}
                         className="flex items-center justify-between px-4 py-2 hover:bg-muted cursor-pointer"
                       >
@@ -253,7 +246,7 @@ export default function Dashboard() {
                       </div>
                     )}
                     {agents.filter(a => !a.isDefault && a.name !== 'CEO' && a.name !== 'User' && a.name.toLowerCase().includes(searchQuery.toLowerCase())).map(a => (
-                      <div 
+                      <div
                         key={a.id}
                         onClick={() => { setSelectedAssignee(a.id); setIsDropdownOpen(false); setSearchQuery(''); }}
                         className="flex items-center justify-between px-4 py-2 hover:bg-muted cursor-pointer"
@@ -284,30 +277,30 @@ export default function Dashboard() {
           </div>
         </form>
       </div>
-      
+
 
       {/* Project Context Header */}
       <div className="bg-card border border-border p-6 rounded-xl shadow-sm flex flex-col gap-4">
         <h2 className="text-xl font-bold text-primary">{project?.name || 'Active Project'}</h2>
-        
+
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           {/* Goal Section */}
           <div className="md:border-r border-border md:pr-6">
             <span className="text-xs uppercase font-bold text-muted-foreground tracking-wider">Project Goal</span>
             <p className="font-medium mt-1 text-foreground">
-              {missions.length > 0 
-                ? [...missions].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description 
-                : (mission?.description || (goals.length > 0 
-                    ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description 
-                    : (goal?.description || 'N/A')))}
+              {missions.length > 0
+                ? [...missions].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description
+                : (mission?.description || (goals.length > 0
+                  ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description
+                  : (goal?.description || 'N/A')))}
             </p>
           </div>
-          
+
           {/* Task Section */}
           <div>
             <span className="text-xs uppercase font-bold text-brand-blue tracking-wider">Current Task</span>
             <p className="font-medium mt-1 text-foreground">
-              {tasks.length > 0 
+              {tasks.length > 0
                 ? [...tasks].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0].description || [...tasks].sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())[0].title
                 : 'No active tasks'}
             </p>
@@ -318,46 +311,63 @@ export default function Dashboard() {
       {/* DAG & Activity */}
       <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
         <div className="lg:col-span-2 bg-card border border-border rounded-xl shadow-sm overflow-hidden h-[600px] flex flex-col">
-           <div className="p-4 border-b border-border bg-muted/20">
-             <h2 className="font-semibold text-lg">Current Workflow</h2>
-           </div>
-           <div className="flex-1">
-             <ReactFlow nodes={nodes} edges={edges} onNodeClick={onNodeClick} fitView>
-               <Background color="#cbd5e1" gap={16} />
-               <Controls />
-             </ReactFlow>
-           </div>
+          <div className="p-4 border-b border-border bg-muted/20">
+            <h2 className="font-semibold text-lg">Current Workflow</h2>
+          </div>
+          <div className="flex-1">
+            <ReactFlow nodes={nodes} edges={edges} onNodeClick={onNodeClick} fitView>
+              <Background color="#cbd5e1" gap={16} />
+              <Controls />
+            </ReactFlow>
+          </div>
         </div>
 
         <div className="bg-card border border-border rounded-xl shadow-sm flex flex-col h-[600px]">
           <div className="p-4 border-b border-border bg-muted/20">
-             <h2 className="font-semibold text-lg">Recent Activity</h2>
+            <h2 className="font-semibold text-lg">Recent Activity</h2>
           </div>
           <div className="flex-1 p-4 overflow-y-auto space-y-4">
-             {events.slice(-20).reverse().map((event, i) => {
-               // Determine event category and color
-               let colorClass = "bg-primary";
-               if (event.type.startsWith("GOAL_")) colorClass = "bg-purple-500";
-               else if (event.type === "ORCHESTRATION_FAILED" || event.type.includes("ERROR") || event.type.includes("FAILED")) colorClass = "bg-red-500";
-               else if (event.type.startsWith("CEO_") || event.type === "PLAN_CREATED" || event.type === "CAPABILITIES_IDENTIFIED" || event.type.includes("AGENT_CREATION") || event.type === "AGENT_MATCH_NOT_FOUND" || event.type.includes("DYNAMIC_AGENT")) colorClass = "bg-indigo-500";
-               else if (event.type.startsWith("TASK_") || event.type.startsWith("AGENT_") || event.type === "TOOL_CALLED") colorClass = "bg-blue-500";
-               else if (event.type.startsWith("WORKFLOW_") || event.type.includes("DEPENDENCY")) colorClass = "bg-green-500";
+            {events.slice(-20).reverse().map((event, i) => {
+              // Determine event category and color
+              let colorClass = "bg-primary";
+              if (event.type.startsWith("GOAL_")) colorClass = "bg-purple-500";
+              else if (event.type === "ORCHESTRATION_FAILED" || event.type.includes("ERROR") || event.type.includes("FAILED")) colorClass = "bg-red-500";
+              else if (event.type.startsWith("CEO_") || event.type === "PLAN_CREATED" || event.type === "CAPABILITIES_IDENTIFIED" || event.type.includes("AGENT_CREATION") || event.type === "AGENT_MATCH_NOT_FOUND" || event.type.includes("DYNAMIC_AGENT")) colorClass = "bg-indigo-500";
+              else if (event.type.startsWith("TASK_") || event.type.startsWith("AGENT_") || event.type === "TOOL_CALLED") colorClass = "bg-blue-500";
+              else if (event.type.startsWith("WORKFLOW_") || event.type.includes("DEPENDENCY")) colorClass = "bg-green-500";
 
-               return (
-                 <div key={i} className="flex items-start">
-                   <div className={`w-2 h-2 mt-2 rounded-full ${colorClass} mr-3 shrink-0`} />
-                   <div>
-                     <p className="text-sm font-medium">{event.type}</p>
-                     <p className="text-xs text-muted-foreground mt-1 whitespace-pre-wrap">
-                       {typeof event.payload === 'string' ? event.payload : JSON.stringify(event.payload, null, 2)}
-                     </p>
-                   </div>
-                 </div>
-               );
-             })}
+              return (
+                <div key={i} className="flex items-start">
+                  <div className={`w-2 h-2 mt-2 rounded-full ${colorClass} mr-3 shrink-0`} />
+                  <div>
+                    <p className="text-sm font-medium">{event.type}</p>
+                    <p className="text-xs text-muted-foreground mt-1 whitespace-pre-wrap">
+                      {typeof event.payload === 'string' ? event.payload : JSON.stringify(event.payload, null, 2)}
+                    </p>
+                  </div>
+                </div>
+              );
+            })}
           </div>
         </div>
       </div>
+
+      {/* Orchestration Loading Overlay */}
+      {isOrchestrating && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center">
+          <div className="bg-card p-8 rounded-xl shadow-2xl border border-border flex flex-col items-center text-center max-w-sm w-full mx-4">
+            <div className="w-16 h-16 border-4 border-primary border-t-transparent rounded-full animate-spin mb-6"></div>
+            <h2 className="text-xl font-bold text-foreground mb-2">
+              {selectedAssignee === 'ceo' ? 'CEO Orchestrating...' : 'Assigning Task...'}
+            </h2>
+            <p className="text-muted-foreground text-sm">
+              {selectedAssignee === 'ceo'
+                ? 'Analyzing request and dynamically generating C- Suite Agents. This may take a couple of minutes.'
+                : 'Assigning the task and notifying the agent.'}
+            </p>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

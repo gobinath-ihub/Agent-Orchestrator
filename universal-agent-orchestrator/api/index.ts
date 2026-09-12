@@ -75,6 +75,43 @@ export class OrchestrationAPI {
     return workflowTemplate;
   }
 
+  async orchestrateGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string) {
+    const goalId = existingGoalId || randomUUID();
+    
+    const existingRun = await db.select().from(require("../storage/schema").orchestrationRuns).where(eq(require("../storage/schema").orchestrationRuns.goalId, goalId)).get();
+    if (existingRun && ['pending', 'running', 'retrying'].includes(existingRun.status)) {
+       return { runId: existingRun.id, goalId, status: existingRun.status };
+    }
+    
+    if (!existingGoalId) {
+      await db.insert(goals).values({
+        id: goalId,
+        projectId: projectId || null,
+        description: goalDescription,
+        status: 'pending',
+        createdAt: new Date(),
+        updatedAt: new Date()
+      });
+    }
+
+    const runId = randomUUID();
+    await db.insert(require("../storage/schema").orchestrationRuns).values({
+      id: runId,
+      goalId,
+      projectId: projectId || null,
+      status: 'pending',
+      attempt: 0,
+      createdAt: new Date(),
+      updatedAt: new Date()
+    });
+
+    return { runId, goalId, status: 'pending' };
+  }
+  
+  async getOrchestrationRun(runId: string) {
+     return db.select().from(require("../storage/schema").orchestrationRuns).where(eq(require("../storage/schema").orchestrationRuns.id, runId)).get();
+  }
+
   async executePlan(workflowTemplate: WorkflowTemplate) {
     const workflow = await workflowEngine.startWorkflow(workflowTemplate);
     return workflow;
@@ -103,8 +140,11 @@ export class OrchestrationAPI {
     if (task.status === "pending") {
       await eventEngine.publish({ type: "CAPABILITY_REQUIRED", payload: { taskId: task.id, capabilities: data.requiredCapabilities || [] } });
       
-      // Find an agent
-      let agentId = await agentRouter.routeTask(data.requiredCapabilities || []);
+      let agentId = (data as any).assigneeAgentId;
+      if (!agentId) {
+        agentId = await agentRouter.routeTask(data.requiredCapabilities || []);
+      }
+
       if (!agentId) {
         await eventEngine.publish({ type: "AGENT_MATCH_NOT_FOUND", payload: { taskId: task.id } });
         await eventEngine.publish({ type: "AGENT_CREATION_REQUESTED", payload: { taskId: task.id, capabilities: data.requiredCapabilities || [] } });

@@ -10,6 +10,7 @@ import { llmFactory } from './llm';
 import { db } from './storage/db';
 import { projects, missions, tasks, goals } from './storage/schema';
 import { eq } from 'drizzle-orm';
+import { OrchestrationError } from './core/orchestrator/errors';
 
 const app = express();
 const port = 3000;
@@ -20,6 +21,9 @@ app.use(express.json());
 // Initialize DB
 initDb();
 console.log("Database initialized.");
+
+import { heartbeatRunner } from './core/orchestrator/runner';
+// heartbeatRunner.start(); // Disabled: was causing 429 rate limit spam from legacy pending runs
 
 async function migrateExistingProjects() {
   try {
@@ -137,9 +141,41 @@ app.get('/api/goals', async (req, res) => {
 app.post('/api/plan', async (req, res) => {
   try {
     const { description, projectId, missionId, existingGoalId } = req.body;
-    if (!description) return res.status(400).json({ error: "description is required" });
-    const plan = await api.planGoal(description, projectId, missionId, existingGoalId);
-    res.json(plan);
+    if (!description) return res.status(400).json({ success: false, error: { message: "description is required" } });
+    const runResult = await api.planGoal(description, projectId, missionId, existingGoalId);
+    res.json(runResult);
+  } catch (error: any) {
+    if (error.name === "OrchestrationError") {
+      let status = 500;
+      switch (error.code) {
+        case "LLM_PROVIDER_UNAVAILABLE": status = 503; break;
+        case "LLM_RATE_LIMITED": status = 429; break;
+        case "LLM_AUTHENTICATION_ERROR": status = 401; break;
+        case "LLM_INVALID_RESPONSE": status = 422; break;
+        case "ORCHESTRATION_TIMEOUT":
+        case "LLM_TIMEOUT": status = 504; break;
+        case "CONCURRENT_ORCHESTRATION": status = 409; break;
+      }
+      return res.status(status).json({
+        success: false,
+        error: {
+          code: error.code,
+          message: error.message,
+          retryable: error.retryable,
+          requestId: error.requestId,
+          orchestrationId: error.orchestrationId
+        }
+      });
+    }
+    res.status(500).json({ success: false, error: { message: error.message, code: "INTERNAL_SERVER_ERROR" } });
+  }
+});
+
+app.get('/api/orchestrate/:runId', async (req, res) => {
+  try {
+    const run = await api.getOrchestrationRun(req.params.runId);
+    if (!run) return res.status(404).json({ error: "Run not found" });
+    res.json(run);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -160,10 +196,8 @@ app.post('/api/goals', async (req, res) => {
   try {
     const { description } = req.body;
     if (!description) return res.status(400).json({ error: "description is required" });
-    // Legacy support for direct execution
-    const workflowTemplate = await api.planGoal(description);
-    const workflow = await api.executePlan(workflowTemplate);
-    res.json(workflow);
+    const runResult = await api.orchestrateGoal(description);
+    res.json(runResult);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -182,7 +216,7 @@ app.get('/api/workflows', async (req, res) => {
 
 app.post('/api/tasks', async (req, res) => {
   try {
-    const task = await orchestrator.createTask(req.body);
+    const task = await api.createTask(req.body);
     res.json(task);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
@@ -382,6 +416,8 @@ app.get('/api/executions', async (req, res) => {
   }
 });
 
-app.listen(port, () => {
+const server = app.listen(port, () => {
   console.log(`Orchestrator API listening on http://localhost:${port}`);
 });
+server.keepAliveTimeout = 300000;
+server.headersTimeout = 305000;

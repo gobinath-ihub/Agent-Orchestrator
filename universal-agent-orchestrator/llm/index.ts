@@ -1,6 +1,7 @@
 import { LLMProvider } from "./providers/interface";
 import { NVIDIAProvider } from "./providers/nvidia";
 import { MockProvider } from "./providers/mock";
+import { GeminiProvider } from "./providers/gemini";
 
 class LLMProviderFactory {
   private providers = new Map<string, LLMProvider>();
@@ -8,6 +9,7 @@ class LLMProviderFactory {
   constructor() {
     this.registerProvider(new NVIDIAProvider());
     this.registerProvider(new MockProvider());
+    this.registerProvider(new GeminiProvider());
   }
 
   registerProvider(provider: LLMProvider) {

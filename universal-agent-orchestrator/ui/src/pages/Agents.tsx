@@ -88,7 +88,7 @@ export default function Agents() {
                     {isCEO && <span className="text-[10px] uppercase tracking-wider bg-primary text-primary-foreground px-2 py-0.5 rounded-full">DEFAULT ORCHESTRATOR</span>}
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    Type: {isCEO ? 'System Agent' : (agent.type === 'dynamic' ? 'Dynamic Agent' : 'Agent Template')}
+                    Type: {isCEO ? 'System Agent' : (agent.type === 'dynamic' ? 'Dynamic Agent' : 'C-Suite Executive')}
                   </span>
                 </td>
                 <td className="p-4 text-muted-foreground">{agent.role}</td>

@@ -8,6 +8,9 @@ import { eq } from "drizzle-orm";
 import { llmFactory } from "../../llm";
 import { getCSuiteRole } from "../../registry/agents/csuite";
 import { agentService } from "../../registry/agents";
+import { OrchestrationError } from "./errors";
+
+// Lock removed, relying on DB state in API
 
 function getWords(text: string): Set<string> {
   const normalized = (text || "").toLowerCase().replace(/[^\w\s]/g, "");
@@ -32,10 +35,13 @@ function computeSimilarity(textA: string, textB: string): number {
 export class CEOAgent {
   async planGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string): Promise<WorkflowTemplate> {
     const goalId = existingGoalId || randomUUID();
+    const requestId = `req_${randomUUID().split('-')[0]}`;
+    const orchestrationId = `orch_${randomUUID().split('-')[0]}`;
+    console.log(`[CEO] Orchestrating goal ${goalId}. [REQUEST] ${requestId} [ORCHESTRATION] ${orchestrationId}`);
 
     try {
       if (!goalDescription || !goalDescription.trim()) {
-        throw new Error("Goal description cannot be empty.");
+        throw new OrchestrationError("Goal description cannot be empty.", "ORCHESTRATION_FAILED", false, requestId, orchestrationId);
       }
 
       let projectContext = "None";
@@ -85,7 +91,7 @@ export class CEOAgent {
       }
 
       if (!apiKey && !provider.isConfigured() && provider.name !== "mock") {
-        throw new Error("NVIDIA_API_KEY is missing. Please configure it in the Agents tab or environment variables.");
+        throw new OrchestrationError("NVIDIA_API_KEY is missing. Please configure it in the Agents tab or environment variables.", "LLM_AUTHENTICATION_ERROR", false, requestId, orchestrationId);
       }
 
       const ceoId = ceoRecord?.id || "ceo-default-id";
@@ -106,7 +112,7 @@ export class CEOAgent {
       const plan = await provider.analyzeGoal(projectContext, missionContext, goalDescription, apiKey);
       
       // 3. Persist CEO -> USER Message
-      const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nGenerated Specialist Agents:\n${(plan.dynamicAgents || []).map(a => `- ${a.role} (${a.name}): ${a.responsibility}`).join('\n')}`;
+      const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nSelected C-Suite Leaders:\n${(plan.cSuiteLeaders || []).map(a => `- ${a.role} (${a.name}): ${a.reasoning}`).join('\n')}`;
       await db.insert(messages).values({
         id: randomUUID(),
         projectId: projectId || null,
@@ -121,12 +127,12 @@ export class CEOAgent {
 
       await eventEngine.publish({
         type: "AGENT_RECOMMENDATIONS_GENERATED",
-        payload: { goalId, recommendations: (plan.dynamicAgents || []).map(a => ({ agentRole: a.role, reason: a.description })) }
+        payload: { goalId, recommendations: (plan.cSuiteLeaders || []).map(a => ({ agentRole: a.role, reason: a.reasoning })) }
       });
 
       await eventEngine.publish({
         type: "C_SUITE_SELECTED",
-        payload: { goalId, selected: (plan.dynamicAgents || []).map(a => a.role) }
+        payload: { goalId, selected: (plan.cSuiteLeaders || []).map(a => a.role) }
       });
 
       const allTasks: any[] = [];
@@ -136,65 +142,54 @@ export class CEOAgent {
       // Heuristic validation: filter out meta-agents if the user's actual goal isn't about orchestration
       const isOrchestrationGoal = /orchestration framework|agent orchestration|multi-agent platform|workflow engine|agent workflow/i.test(goalDescription);
       
-      const validatedAgents = (plan.dynamicAgents || []).filter(agent => {
-        const isMetaAgent = /orchestration|coordinator|workflow|agent manager|meta-agent|orchestrator/i.test(agent.role) || 
-                            /orchestration|coordinator|workflow|agent manager|meta-agent|orchestrator/i.test(agent.name);
-        
-        if (isMetaAgent && !isOrchestrationGoal) {
-          console.warn(`[VALIDATION] Rejected meta-agent '${agent.role}' because the primary goal is not orchestration-related.`);
-          return false;
-        }
-        return true;
-      });
+      const existingAgents = await agentService.listAgents();
 
-      plan.dynamicAgents = validatedAgents;
+      // Process C-Suite leaders and their nested specialists
+      for (const leader of plan.cSuiteLeaders || []) {
+        const finalRole = leader.role;
 
-      // Provision Dynamic agents
-      for (const dynAgent of plan.dynamicAgents || []) {
-        const finalRole = dynAgent.role;
-
-        // Check if we can route to an existing agent in this project with this exact role
-        let agentId = "";
-        const existingAgents = await agentService.listAgents();
+        // Provision C-Suite Leader
+        let leaderId = "";
         const existingInProject = existingAgents.find((a: any) => a.projectId === projectId && a.role === finalRole);
 
         if (existingInProject) {
-          agentId = existingInProject.id;
+          leaderId = existingInProject.id;
         } else {
-          // Create the dynamic specialist for this project
           const newAgent = await agentService.createAgent({
             projectId: projectId || undefined,
-            name: dynAgent.name,
+            name: leader.name,
             role: finalRole,
-            type: "dynamic",
+            type: "orchestrator",
             isDefault: false,
             adapterType: "nvidia",
             status: "ready",
-            systemInstructions: dynAgent.systemPrompt,
-            capabilities: dynAgent.capabilities
+            reportsTo: ceoId, // C-Suite reports to CEO
+            systemInstructions: leader.systemPrompt || `You are the ${leader.role} responsible for: ${leader.reasoning}`,
+            capabilities: leader.capabilities && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "domain_strategy"]
           });
-          agentId = newAgent.id;
+          leaderId = newAgent.id;
         }
         
-        provisionedAgents.set(finalRole, agentId);
+        provisionedAgents.set(finalRole, leaderId);
         
         executivesList.push({
-          name: dynAgent.name,
+          name: leader.name,
           role: finalRole,
-          capabilities: dynAgent.capabilities,
-          reason: dynAgent.description,
-          id: agentId
+          capabilities: leader.capabilities && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "domain_strategy"],
+          reason: leader.reasoning,
+          id: leaderId
         });
-      }
+
+
 
       // Fetch existing tasks to prevent duplication and overlapping
       const existingTasks = await db.select().from(tasks).where(eq(tasks.goalId, goalId)).all();
       
-      // Process flat tasks array from dynamicAgents
-      for (const dynAgent of plan.dynamicAgents || []) {
-        const agentId = provisionedAgents.get(dynAgent.role) || ceoId;
+      // Process tasks for C-Suite leaders
+      for (const leader of plan.cSuiteLeaders || []) {
+        const agentId = provisionedAgents.get(leader.role) || ceoId;
         
-        for (const task of dynAgent.tasks || []) {
+        for (const task of leader.tasks || []) {
           // Check for exact existing ID or semantic overlap
           const proposedSig = `${task.title} ${task.description || ""}`;
           
@@ -231,15 +226,15 @@ export class CEOAgent {
              allTasks.push({
                ...task, // use the new generated metadata
                id: finalTaskId,
-               assignedAgent: dynAgent.role,
+               assignedAgent: leader.role,
                assigneeAgentId: agentId,
-               priority: dynAgent.priority || "required",
+               priority: leader.priority || "required",
                expectedOutput: "Complete the defined objective.",
                status: matchedExistingTask.status // Preserve existing status
              });
              
           } else {
-             finalTaskId = (task as any).id || randomUUID();
+             finalTaskId = randomUUID();
              
              await db.insert(tasks).values({
                id: finalTaskId,
@@ -249,7 +244,7 @@ export class CEOAgent {
                description: task.description || "",
                assigneeAgentId: agentId,
                dependencies: JSON.stringify(task.dependencies || []),
-               requiredCapabilities: JSON.stringify(dynAgent.capabilities || []),
+               requiredCapabilities: JSON.stringify(leader.capabilities || []),
                status: 'pending',
                createdAt: new Date(),
                updatedAt: new Date()
@@ -258,9 +253,9 @@ export class CEOAgent {
              allTasks.push({
                ...task,
                id: finalTaskId,
-               assignedAgent: dynAgent.role,
+               assignedAgent: leader.role,
                assigneeAgentId: agentId,
-               priority: dynAgent.priority || "required",
+               priority: leader.priority || "required",
                expectedOutput: "Complete the defined objective."
              });
              
@@ -275,7 +270,7 @@ export class CEOAgent {
                description: task.description || "",
                status: "pending",
                assigneeAgentId: agentId,
-               requiredCapabilities: JSON.stringify(dynAgent.capabilities || []),
+               requiredCapabilities: JSON.stringify(leader.capabilities || []),
                dependencies: JSON.stringify(task.dependencies || []),
                createdAt: new Date(),
                updatedAt: new Date(),
@@ -285,7 +280,7 @@ export class CEOAgent {
           }
           
           // Register capabilities if any
-          for (const capName of (dynAgent.capabilities || [])) {
+          for (const capName of (leader.capabilities || [])) {
             const existing = await capabilityRegistry.getCapability(capName);
             if (!existing) {
               await capabilityRegistry.registerCapability({
@@ -297,6 +292,7 @@ export class CEOAgent {
           }
         }
       }
+    }
 
       await eventEngine.publish({
         type: "PLAN_CREATED",
@@ -312,11 +308,21 @@ export class CEOAgent {
       };
 
     } catch (err: any) {
-      console.error("Orchestration failed:", err);
+      if (err instanceof OrchestrationError) {
+        if (!err.requestId) err.requestId = requestId;
+        if (!err.orchestrationId) err.orchestrationId = orchestrationId;
+      }
+      
+      console.error(`[ORCHESTRATION] Failed. [REQUEST] ${requestId} [ORCHESTRATION] ${orchestrationId}`, err.message);
+      
       await eventEngine.publish({
         type: "ORCHESTRATION_FAILED",
         payload: { goalId, error: err.message || "Unknown orchestration error" }
       });
+      
+      if (!(err instanceof OrchestrationError)) {
+        throw new OrchestrationError(err.message || "Unknown orchestration error", "INTERNAL_SERVER_ERROR", false, requestId, orchestrationId);
+      }
       throw err;
     }
   }

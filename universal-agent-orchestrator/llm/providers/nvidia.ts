@@ -1,6 +1,11 @@
 import { LLMPlanOutput, LLMProvider } from "./interface";
-import { CSUITE_REGISTRY } from "../../registry/agents/csuite";
 import { randomUUID } from "crypto";
+import { OrchestrationError } from "../../core/orchestrator/errors";
+
+let cbFailures = 0;
+let cbOpenedAt: number | null = null;
+const CB_THRESHOLD = 5;
+const CB_TIMEOUT_MS = 60000;
 
 export class NVIDIAProvider implements LLMProvider {
   name = "nvidia";
@@ -16,7 +21,7 @@ export class NVIDIAProvider implements LLMProvider {
     }
     const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
 
-    const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
+    const model = process.env.NVIDIA_MODEL || "meta/llama-3.1-70b-instruct";
     if (!model.trim()) {
       throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
     }
@@ -42,27 +47,25 @@ Implement this reasoning sequence:
 STEP 1: Identify the primary user objective.
 STEP 2: Separate the USER OBJECTIVE from PLATFORM EXECUTION INSTRUCTIONS.
 STEP 3: Identify the knowledge and expertise needed to solve the USER OBJECTIVE.
-STEP 4: Generate specialist roles only from those required capabilities.
-STEP 5: Validate: Is this agent required to solve the user's actual problem, and is its responsibility distinct from CEO orchestration? If NO, do not create it.
+STEP 4: Validate: Is this agent required to solve the user's actual problem? If NO, do not create it.
 
-You must NOT rely on fixed domain-to-role mappings. You must NOT assume that standard
-C-Suite executives (e.g., CPO, CTO, CFO, COO, CISO) are the only available agents.
-Instead, you must dynamically generate the EXACT specialized roles needed based on the
-actual problem.
+You must strictly enforce this architecture:
+CEO -> Dynamically selected relevant C-Suite leaders -> Tasks.
+Do NOT bypass the C-Suite layer. The CEO must dynamically determine whether C-Suite leadership is required based on the user objective, required capabilities, scope, risks, responsibilities, and expected outcome (NOT just domain). When leadership is required, instantiate the relevant C-Suite agent from the standard registry (e.g. CTO, CPO, CISO, CFO, etc.).
 
-For EVERY generated specialist agent (limit to MAXIMUM of 4 agents), you must provide:
-- A specific, clear \`name\`
-- A clear \`role\` title
-- A \`description\` (CONCISE, max 2 sentences)
+For EVERY selected C-Suite leader, you must provide:
+- Their standard \`role\` (e.g., CTO, CPO)
+- A clear \`name\` (e.g., Chief Technology Officer)
+- Your \`reasoning\` for selecting them
 - A list of their specific \`capabilities\`
 - Their specific \`responsibility\` for this orchestration (CONCISE, max 2 sentences)
 - A specialized \`systemPrompt\` telling them their role, context, and responsibility (CONCISE, max 3 sentences)
 - A \`priority\` (required, essential, or recommended)
-- The \`tasks\` (maximum 3 tasks per agent) assigned to them.
+- The \`tasks\` (maximum 3 tasks per leader) assigned to them.
 
 Determine dependencies between tasks only where a real sequencing or handoff exists.
 
-Respond with ONLY valid JSON in exactly this shape — no prose outside it:
+Respond with ONLY problem-specific structured JSON in exactly this shape — no prose outside it:
 
 {
   "analysis": {
@@ -70,11 +73,11 @@ Respond with ONLY valid JSON in exactly this shape — no prose outside it:
     "objective": "<What the CEO is trying to achieve>",
     "requiredCapabilities": ["<skill1>", "<skill2>"]
   },
-  "dynamicAgents": [
+  "cSuiteLeaders": [
     {
-      "name": "<e.g. Business Requirements Analyst>",
-      "role": "<e.g. Business Analyst>",
-      "description": "<short description of why they exist>",
+      "role": "CTO",
+      "name": "Chief Technology Officer",
+      "reasoning": "<why this leader is required for this specific problem>",
       "capabilities": ["<skill>"],
       "responsibility": "<what they own in this orchestration>",
       "systemPrompt": "<You are the [ROLE] created for [PROJECT]... Your responsibility is...>",
@@ -96,63 +99,62 @@ Mission: ${missionContext}
 Goal: ${goalDescription}
 `;
 
+    const REQUEST_TIMEOUT_MS = 180000; // 3 minutes per single request
+    
     const controller = new AbortController();
-    const timeoutId = setTimeout(() => controller.abort(), 180000); // 180s timeout
+    const reqTimeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
     let response;
-    let attempt = 0;
-    const maxRetries = 3;
-
-    while (attempt < maxRetries) {
-      try {
-        response = await fetch(`${baseUrl}/chat/completions`, {
-          method: "POST",
-          headers: {
-            "Authorization": `Bearer ${apiKey}`,
-            "Content-Type": "application/json",
-          },
-          body: JSON.stringify({
-            model: model,
-            messages: [{ role: "user", content: prompt }],
-            temperature: 0.2,
-            top_p: 0.7,
-            max_tokens: 4096,
-            stream: false,
-            response_format: { type: "json_object" }
-          }),
-          signal: controller.signal
-        });
+    try {
+      console.log(`[LLM] Provider: NVIDIA | Initiating request to ${model}`);
+      response = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.2,
+          top_p: 0.7,
+          max_tokens: 4096,
+          stream: false,
+          response_format: { type: "json_object" }
+        }),
+        signal: controller.signal
+      });
+      
+      clearTimeout(reqTimeout);
+      
+      if (!response.ok) {
+        const status = response.status;
         
-        if (response.ok || (response.status !== 503 && response.status !== 429)) {
-          break; // success or non-retriable error
+        // Non-retryable errors
+        if ([400, 401, 403, 404, 422].includes(status)) {
+           if (status === 401 || status === 403) {
+             throw new OrchestrationError("The AI service configuration is invalid. Check API keys.", "LLM_AUTHENTICATION_ERROR", false);
+           }
+           const errText = await response.text();
+           throw new OrchestrationError(`AI Service rejected request: ${status} - ${errText}`, "ORCHESTRATION_FAILED", false);
         }
         
-        console.warn(`[NVIDIA API] Received ${response.status}. Retrying (${attempt + 1}/${maxRetries})...`);
-      } catch (e: any) {
-        if (e.name === 'AbortError') {
-          throw new Error("NVIDIA LLM API timed out after 180 seconds.");
+        // Retryable errors: 408, 429, 500, 502, 503, 504
+        if (status === 429) {
+          throw new OrchestrationError("Too many AI requests were made. Please wait and try again.", "LLM_RATE_LIMITED", true);
         }
-        throw e;
+        throw new OrchestrationError("The AI service is temporarily unavailable. Please try again.", "LLM_PROVIDER_UNAVAILABLE", true);
       }
+    } catch (e: any) {
+      clearTimeout(reqTimeout);
       
-
+      if (e instanceof OrchestrationError) throw e;
       
-      attempt++;
-      if (attempt < maxRetries) {
-        await new Promise(res => setTimeout(res, 2000 * attempt)); // simple exponential backoff
+      if (e.name === 'AbortError') {
+        throw new OrchestrationError("The AI request timed out.", "LLM_TIMEOUT", true);
       }
+      throw new OrchestrationError("Network error contacting AI service.", "LLM_PROVIDER_UNAVAILABLE", true);
     }
-    clearTimeout(timeoutId);
-
-    if (!response || !response.ok) {
-      if (response && response.status === 410) {
-        throw new Error("The configured NVIDIA model is unavailable. Please verify the configured model.");
-      }
-      const errorText = response ? await response.text() : "No response";
-      throw new Error(`NVIDIA API Error: ${response?.status} ${response?.statusText || ""} - ${errorText}`);
-    }
-
-
 
     const data = await response.json();
     const content = data.choices?.[0]?.message?.content || "";
@@ -161,30 +163,31 @@ Goal: ${goalDescription}
       const startIndex = content.indexOf('{');
       const endIndex = content.lastIndexOf('}');
       if (startIndex === -1 || endIndex === -1) {
-        throw new Error("No JSON object found in response");
+        throw new OrchestrationError("The AI service returned an unparseable response.", "LLM_INVALID_RESPONSE", true);
       }
       const jsonStr = content.substring(startIndex, endIndex + 1);
       const parsed = JSON.parse(jsonStr) as LLMPlanOutput;
       
-      // Validate structure
-      if (!parsed.analysis || !parsed.dynamicAgents || !Array.isArray(parsed.dynamicAgents)) {
-        throw new Error("Invalid schema: missing dynamicAgents array");
+      // Validate structure (using the updated schema properties)
+      if (!parsed.analysis || !parsed.cSuiteLeaders || !Array.isArray(parsed.cSuiteLeaders)) {
+        throw new OrchestrationError("The AI service returned an incomplete workforce plan.", "LLM_INVALID_RESPONSE", true);
       }
 
-      parsed.dynamicAgents.forEach(agent => {
-        if (agent.tasks && Array.isArray(agent.tasks)) {
-          agent.tasks.forEach(t => {
-            if (!(t as any).id) (t as any).id = randomUUID();
-            if (!t.dependencies) t.dependencies = [];
-          });
+      parsed.cSuiteLeaders.forEach(leader => {
+        if (!leader.tasks || !Array.isArray(leader.tasks)) {
+          leader.tasks = [];
         }
+        leader.tasks.forEach(t => {
+          if (!(t as any).id) (t as any).id = randomUUID();
+          if (!t.dependencies) t.dependencies = [];
+        });
       });
-
 
       return parsed;
     } catch (e: any) {
+      if (e instanceof OrchestrationError) throw e;
       console.error("Failed to parse NVIDIA LLM output", e, content);
-      throw new Error(`Failed to parse LLM output: ${e.message}`);
+      throw new OrchestrationError("The AI service returned malformed data.", "LLM_INVALID_RESPONSE", true);
     }
   }
 
@@ -195,7 +198,7 @@ Goal: ${goalDescription}
     }
     const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
 
-    const model = process.env.NVIDIA_MODEL || "nvidia/nemotron-3-ultra-550b-a55b";
+    const model = process.env.NVIDIA_MODEL || "meta/llama-3.1-70b-instruct";
     if (!model.trim()) {
       throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
     }

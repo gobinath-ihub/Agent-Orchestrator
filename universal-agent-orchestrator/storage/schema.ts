@@ -68,6 +68,25 @@ export const goals = sqliteTable(
   }
 );
 
+export const orchestrationRuns = sqliteTable(
+  "orchestration_runs",
+  {
+    id: text("id").primaryKey(),
+    goalId: text("goal_id").notNull(),
+    projectId: text("project_id"),
+    status: text("status").notNull().default("pending"), // pending, running, retrying, succeeded, failed
+    attempt: integer("attempt").notNull().default(0),
+    lastError: text("last_error"),
+    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
+    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
+    completedAt: integer("completed_at", { mode: "timestamp" }),
+  },
+  (table) => ({
+    goalIdx: index("orchestration_runs_goal_idx").on(table.goalId),
+    statusIdx: index("orchestration_runs_status_idx").on(table.status),
+  })
+);
+
 export const workflows = sqliteTable(
   "workflows",
   {

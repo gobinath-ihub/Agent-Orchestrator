@@ -5,7 +5,8 @@ import { apiClient } from '../../services/api';
 export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
   const { project, mission, goal, setPlan } = useOnboarding();
   const [step, setStep] = useState(0);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useState<{ message: string, retryable: boolean } | null>(null);
+  const [retryCount, setRetryCount] = useState(0);
 
   useEffect(() => {
     // Simulated visual progression
@@ -36,7 +37,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
         if (healthRes.ok) {
           const health = await healthRes.json();
           if (!health.configured) {
-            setError("NVIDIA Provider: Not configured. Missing NVIDIA_API_KEY.");
+            setError({ message: "NVIDIA Provider: Not configured. Missing NVIDIA_API_KEY.", retryable: false });
             clearInterval(interval);
             return;
           }
@@ -53,7 +54,10 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
         setTimeout(onNext, 1000); // give it a sec before transitioning
       } catch (err: any) {
         console.error(err);
-        setError(err.message || "Failed to analyze goal.");
+        const errData = err.response?.data?.error;
+        const backendMessage = errData?.message || err.message || "Failed to analyze goal.";
+        const retryable = errData?.retryable ?? false;
+        setError({ message: backendMessage, retryable });
         clearInterval(interval);
       }
     };
@@ -61,7 +65,7 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
     fetchPlan();
 
     return () => clearInterval(interval);
-  }, []);
+  }, [retryCount]);
 
   const stepsLabels = [
     "Project context loaded",
@@ -81,8 +85,20 @@ export default function CeoAnalysis({ onNext }: { onNext: () => void }) {
         
         {error ? (
           <div className="w-full p-4 mb-4 bg-red-500/10 border border-red-500/50 rounded-lg text-red-500 text-left">
-            <h3 className="font-bold mb-1">Configuration Error</h3>
-            <p className="text-sm">{error}</p>
+            <h3 className="font-bold mb-1">Orchestration Error</h3>
+            <p className="text-sm">{error.message}</p>
+            {error.retryable && (
+              <button 
+                onClick={() => {
+                  setError(null);
+                  setStep(0);
+                  setRetryCount(prev => prev + 1);
+                }}
+                className="mt-4 px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:bg-primary/90 transition-colors"
+              >
+                Retry Orchestration
+              </button>
+            )}
           </div>
         ) : (
           <div className="w-full space-y-3 text-left bg-muted/30 p-4 rounded-lg">
