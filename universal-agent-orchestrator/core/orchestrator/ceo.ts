@@ -152,11 +152,11 @@ export class CEOAgent {
             projectId: projectId || undefined,
             name: leader.name,
             role: finalRole,
-            type: "orchestrator",
+            type: "CSUITE_AGENT",
             isDefault: false,
-            adapterType: "gemini",
+            adapterType: "nvidia",
             status: "ready",
-            reportsTo: ceoId, // C-Suite reports to CEO
+            parentAgentId: ceoId, // C-Suite reports to CEO
             systemInstructions: leader.systemPrompt || `You are the ${leader.role} responsible for: ${leader.reasoning}`,
             capabilities: leader.capabilities && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "domain_strategy"]
           });

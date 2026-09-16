@@ -7,7 +7,7 @@ import { ExecutionModel } from "../../storage/schema";
 import { randomUUID } from "crypto";
 import { eventEngine } from "./events";
 import { agentService } from "../../registry/agents";
-import { cSuiteAgent } from "../orchestrator/csuite";
+
 
 console.log("[ExecutionEngine] Module loaded");
 
@@ -18,22 +18,12 @@ export class ExecutionEngine {
     eventEngine.on("TASK_ASSIGNED", async (event) => {
       console.log(`[ExecutionEngine] Received TASK_CREATED for task ${event.payload.taskId}`);
       const { taskId, agentId } = event.payload;
-      
       const agent = await agentService.getAgent(agentId);
       if (agent) {
-        const role = (agent.role || "").toUpperCase();
-        const isCSuite = role.includes("CHIEF") || (role.length === 3 && role.startsWith("C") && role.endsWith("O"));
-        
-        if (isCSuite) {
-          console.log(`[ExecutionEngine] Task assigned to C-Suite executive (${agent.role}). Triggering sub-task planning...`);
-          // We fire this asynchronously so it doesn't block the event loop
-          cSuiteAgent.planTask(taskId, agentId).catch(err => {
-            console.error(`[ExecutionEngine] C-Suite planning failed for task ${taskId}:`, err);
-          });
-        }
+        console.log(`[ExecutionEngine] Task assigned to agent (${agent.role}). Executing...`);
       }
-      // DISABLED FOR NOW: We only want to assign tasks and leave them as Pending, not execute them automatically.
-      // await this.executeTask(taskId, agentId);
+      
+      await this.executeTask(taskId, agentId);
     });
   }
 
