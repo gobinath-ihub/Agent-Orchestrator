@@ -2,15 +2,11 @@ import { randomUUID } from "crypto";
 import { eventEngine } from "../execution/events";
 import { WorkflowTemplate } from "../workflows";
 import { capabilityRegistry } from "../../registry/capabilities";
-import { db } from "../../storage/db";
-import { goals, projects, missions, agents, messages, tasks } from "../../storage/schema";
-import { eq } from "drizzle-orm";
+import { GoalModel, ProjectModel, MissionModel, AgentModel, MessageModel, TaskModel } from "../../storage/schema";
 import { llmFactory } from "../../llm";
-import { getCSuiteRole } from "../../registry/agents/csuite";
 import { agentService } from "../../registry/agents";
 import { OrchestrationError } from "./errors";
-
-// Lock removed, relying on DB state in API
+import { buildCeoPrompt } from "./prompts/ceo";
 
 function getWords(text: string): Set<string> {
   const normalized = (text || "").toLowerCase().replace(/[^\w\s]/g, "");
@@ -48,12 +44,12 @@ export class CEOAgent {
       let missionContext = "None";
 
       if (projectId) {
-        const proj = await db.select().from(projects).where(eq(projects.id, projectId)).get();
+        const proj = await ProjectModel.findOne({ id: projectId }).lean();
         if (proj) projectContext = proj.name;
       }
       
       if (missionId) {
-        const miss = await db.select().from(missions).where(eq(missions.id, missionId)).get();
+        const miss = await MissionModel.findOne({ id: missionId }).lean();
         if (miss) missionContext = miss.description;
       }
 
@@ -64,7 +60,7 @@ export class CEOAgent {
 
       // 1. Create Goal record only if it's new
       if (!existingGoalId) {
-        await db.insert(goals).values({
+        await GoalModel.create({
           id: goalId,
           projectId: projectId || null,
           description: goalDescription,
@@ -82,7 +78,7 @@ export class CEOAgent {
       const provider = llmFactory.getProvider("nvidia");
       
       let apiKey;
-      const ceoRecord = await db.select().from(agents).where(eq(agents.isDefault, true)).get();
+      const ceoRecord = await AgentModel.findOne({ isDefault: true }).lean();
       if (ceoRecord && ceoRecord.adapterConfig) {
         try {
           const cfg = JSON.parse(ceoRecord.adapterConfig);
@@ -97,7 +93,7 @@ export class CEOAgent {
       const ceoId = ceoRecord?.id || "ceo-default-id";
 
       // 2. Persist USER -> CEO Message
-      await db.insert(messages).values({
+      await MessageModel.create({
         id: randomUUID(),
         projectId: projectId || null,
         goalId: goalId,
@@ -109,11 +105,12 @@ export class CEOAgent {
         createdAt: new Date()
       });
 
-      const plan = await provider.analyzeGoal(projectContext, missionContext, goalDescription, apiKey);
+      const prompt = buildCeoPrompt(projectContext, missionContext, goalDescription);
+      const plan = await provider.analyzeGoal(prompt, apiKey);
       
       // 3. Persist CEO -> USER Message
       const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nSelected C-Suite Leaders:\n${(plan.cSuiteLeaders || []).map(a => `- ${a.role} (${a.name}): ${a.reasoning}`).join('\n')}`;
-      await db.insert(messages).values({
+      await MessageModel.create({
         id: randomUUID(),
         projectId: projectId || null,
         goalId: goalId,
@@ -139,12 +136,8 @@ export class CEOAgent {
       const executivesList: any[] = [];
       const provisionedAgents = new Map<string, string>(); // role to ID
       
-      // Heuristic validation: filter out meta-agents if the user's actual goal isn't about orchestration
-      const isOrchestrationGoal = /orchestration framework|agent orchestration|multi-agent platform|workflow engine|agent workflow/i.test(goalDescription);
-      
       const existingAgents = await agentService.listAgents();
 
-      // Process C-Suite leaders and their nested specialists
       for (const leader of plan.cSuiteLeaders || []) {
         const finalRole = leader.role;
 
@@ -161,7 +154,7 @@ export class CEOAgent {
             role: finalRole,
             type: "orchestrator",
             isDefault: false,
-            adapterType: "nvidia",
+            adapterType: "gemini",
             status: "ready",
             reportsTo: ceoId, // C-Suite reports to CEO
             systemInstructions: leader.systemPrompt || `You are the ${leader.role} responsible for: ${leader.reasoning}`,
@@ -179,11 +172,11 @@ export class CEOAgent {
           reason: leader.reasoning,
           id: leaderId
         });
-
-
+      }
 
       // Fetch existing tasks to prevent duplication and overlapping
-      const existingTasks = await db.select().from(tasks).where(eq(tasks.goalId, goalId)).all();
+      const existingTasks = await TaskModel.find({ goalId }).lean();
+      const mutableExistingTasks = Array.isArray(existingTasks) ? [...existingTasks] : [];
       
       // Process tasks for C-Suite leaders
       for (const leader of plan.cSuiteLeaders || []) {
@@ -195,7 +188,7 @@ export class CEOAgent {
           
           let matchedExistingTask = null;
           
-          for (const existing of existingTasks) {
+          for (const existing of mutableExistingTasks) {
             // First check if assigned agent matches (to scope the similarity check)
             if (existing.assigneeAgentId !== agentId) continue;
             
@@ -219,9 +212,10 @@ export class CEOAgent {
              const existingDeps = JSON.parse(matchedExistingTask.dependencies || "[]");
              const newDeps = [...new Set([...existingDeps, ...(task.dependencies || [])])];
              
-             await db.update(tasks)
-               .set({ dependencies: JSON.stringify(newDeps), updatedAt: new Date() })
-               .where(eq(tasks.id, finalTaskId));
+             await TaskModel.updateOne(
+               { id: finalTaskId },
+               { $set: { dependencies: JSON.stringify(newDeps), updatedAt: new Date() } }
+             );
                
              allTasks.push({
                ...task, // use the new generated metadata
@@ -236,7 +230,7 @@ export class CEOAgent {
           } else {
              finalTaskId = randomUUID();
              
-             await db.insert(tasks).values({
+             await TaskModel.create({
                id: finalTaskId,
                projectId: projectId || null,
                goalId: goalId,
@@ -259,8 +253,8 @@ export class CEOAgent {
                expectedOutput: "Complete the defined objective."
              });
              
-             // Add to existingTasks to prevent duplicates *within* the same generation run
-             existingTasks.push({
+             // Add to mutableExistingTasks to prevent duplicates *within* the same generation run
+             mutableExistingTasks.push({
                id: finalTaskId,
                projectId: projectId || null,
                goalId: goalId,
@@ -292,7 +286,6 @@ export class CEOAgent {
           }
         }
       }
-    }
 
       await eventEngine.publish({
         type: "PLAN_CREATED",

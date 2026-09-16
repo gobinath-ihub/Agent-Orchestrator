@@ -13,11 +13,12 @@
   "type": "commonjs",
   "dependencies": {
     "@anthropic-ai/sdk": "^0.120.0",
+    "@types/mongoose": "^5.11.96",
     "better-sqlite3": "^13.0.3",
     "cors": "^2.8.6",
     "dotenv": "^17.4.2",
-    "drizzle-orm": "^0.45.2",
     "express": "^5.2.1",
+    "mongoose": "^9.10.0",
     "zod": "^4.4.3"
   },
   "devDependencies": {

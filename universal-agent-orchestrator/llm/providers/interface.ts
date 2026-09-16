@@ -23,6 +23,6 @@ export interface LLMPlanOutput {
 export interface LLMProvider {
   name: string;
   isConfigured(): boolean;
-  analyzeGoal(projectContext: string, missionContext: string, goalDescription: string, apiKey?: string): Promise<LLMPlanOutput>;
+  analyzeGoal(prompt: string, apiKey?: string): Promise<LLMPlanOutput>;
   generateResponse?(systemPrompt: string, message: string, apiKey?: string): Promise<string>;
 }

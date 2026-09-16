@@ -1,283 +1,243 @@
-import {
-  sqliteTable,
-  text,
-  integer,
-  blob,
-  index,
-} from "drizzle-orm/sqlite-core";
+import mongoose, { Schema, Document } from 'mongoose';
 
 // ==========================================
 // Agent Registry
 // ==========================================
-export const agents = sqliteTable(
-  "agents",
-  {
-    id: text("id").primaryKey(), // UUID
-    projectId: text("project_id"),
-    name: text("name").notNull(),
-    role: text("role").notNull().default("general"),
-    type: text("type").notNull().default("worker"), // orchestrator, worker, etc.
-    isDefault: integer("is_default", { mode: "boolean" }).notNull().default(false),
-    status: text("status").notNull().default("idle"), // idle, busy, offline, paused
-    reportsTo: text("reports_to"), // Manager Agent ID
-    capabilities: text("capabilities"), // JSON array of capability IDs
-    adapterType: text("adapter_type").notNull(), // e.g. claude, openai
-    adapterConfig: text("adapter_config").notNull().default("{}"), // JSON
-    systemInstructions: text("system_instructions"),
-    budgetMonthlyCents: integer("budget_monthly_cents").notNull().default(0),
-    spentMonthlyCents: integer("spent_monthly_cents").notNull().default(0),
-    permissions: text("permissions").notNull().default("{}"), // JSON
-    metadata: text("metadata"), // JSON
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => ({
-    statusIdx: index("agents_status_idx").on(table.status),
-    reportsToIdx: index("agents_reports_to_idx").on(table.reportsTo),
-  })
-);
+const agentSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  name: { type: String, required: true },
+  role: { type: String, required: true, default: "general" },
+  type: { type: String, required: true, default: "worker" },
+  isDefault: { type: Boolean, required: true, default: false },
+  status: { type: String, required: true, default: "idle" },
+  reportsTo: { type: String },
+  capabilities: { type: String }, // JSON string array of capability IDs
+  adapterType: { type: String, required: true },
+  adapterConfig: { type: String, required: true, default: "{}" }, // JSON string
+  systemInstructions: { type: String },
+  budgetMonthlyCents: { type: Number, required: true, default: 0 },
+  spentMonthlyCents: { type: Number, required: true, default: 0 },
+  permissions: { type: String, required: true, default: "{}" }, // JSON string
+  metadata: { type: String }, // JSON string
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true }
+});
+agentSchema.index({ status: 1 });
+agentSchema.index({ reportsTo: 1 });
+
+export const AgentModel = mongoose.models.Agent || mongoose.model('Agent', agentSchema);
 
 // ==========================================
 // Capabilities
 // ==========================================
-export const capabilities = sqliteTable(
-  "capabilities",
-  {
-    id: text("id").primaryKey(),
-    name: text("name").notNull().unique(),
-    description: text("description").notNull(),
-    inputSchema: text("input_schema").notNull(), // JSON
-    outputSchema: text("output_schema"), // JSON
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-  }
-);
+const capabilitySchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  name: { type: String, required: true, unique: true },
+  description: { type: String, required: true },
+  inputSchema: { type: String, required: true }, // JSON
+  outputSchema: { type: String }, // JSON
+  createdAt: { type: Date, required: true }
+});
+
+export const CapabilityModel = mongoose.models.Capability || mongoose.model('Capability', capabilitySchema);
 
 // ==========================================
 // Goals & Workflows
 // ==========================================
-export const goals = sqliteTable(
-  "goals",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    description: text("description").notNull(),
-    constraints: text("constraints").notNull().default("{}"), // JSON
-    status: text("status").notNull().default("pending"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  }
-);
+const goalSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  description: { type: String, required: true },
+  constraints: { type: String, required: true, default: "{}" }, // JSON string
+  status: { type: String, required: true, default: "pending" },
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true }
+});
 
-export const orchestrationRuns = sqliteTable(
-  "orchestration_runs",
-  {
-    id: text("id").primaryKey(),
-    goalId: text("goal_id").notNull(),
-    projectId: text("project_id"),
-    status: text("status").notNull().default("pending"), // pending, running, retrying, succeeded, failed
-    attempt: integer("attempt").notNull().default(0),
-    lastError: text("last_error"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-    completedAt: integer("completed_at", { mode: "timestamp" }),
-  },
-  (table) => ({
-    goalIdx: index("orchestration_runs_goal_idx").on(table.goalId),
-    statusIdx: index("orchestration_runs_status_idx").on(table.status),
-  })
-);
+export const GoalModel = mongoose.models.Goal || mongoose.model('Goal', goalSchema);
 
-export const workflows = sqliteTable(
-  "workflows",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    goalId: text("goal_id").notNull(), // references goals.id
-    status: text("status").notNull().default("active"),
-    edges: text("edges").notNull().default("[]"), // JSON array of from/to relationships
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => ({
-    goalIdx: index("workflows_goal_idx").on(table.goalId),
-  })
-);
+const orchestrationRunSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  goalId: { type: String, required: true },
+  projectId: { type: String },
+  status: { type: String, required: true, default: "pending" },
+  attempt: { type: Number, required: true, default: 0 },
+  lastError: { type: String },
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true },
+  completedAt: { type: Date }
+});
+orchestrationRunSchema.index({ goalId: 1 });
+orchestrationRunSchema.index({ status: 1 });
+
+export const OrchestrationRunModel = mongoose.models.OrchestrationRun || mongoose.model('OrchestrationRun', orchestrationRunSchema);
+
+const workflowSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  goalId: { type: String, required: true },
+  status: { type: String, required: true, default: "active" },
+  edges: { type: String, required: true, default: "[]" }, // JSON string array
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true }
+});
+workflowSchema.index({ goalId: 1 });
+
+export const WorkflowModel = mongoose.models.Workflow || mongoose.model('Workflow', workflowSchema);
 
 // ==========================================
-// Tasks (adapted from issues)
+// Tasks
 // ==========================================
-export const tasks = sqliteTable(
-  "tasks",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    goalId: text("goal_id").notNull(),
-    workflowId: text("workflow_id"),
-    parentId: text("parent_id"), // for subtasks
-    title: text("title").notNull(),
-    description: text("description"),
-    status: text("status").notNull().default("pending"), // pending, ready, in_progress, completed, failed, blocked
-    assigneeAgentId: text("assignee_agent_id"),
-    requiredCapabilities: text("required_capabilities").notNull().default("[]"), // JSON
-    dependencies: text("dependencies").notNull().default("[]"), // JSON array of task IDs
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-    startedAt: integer("started_at", { mode: "timestamp" }),
-    completedAt: integer("completed_at", { mode: "timestamp" }),
-  },
-  (table) => ({
-    goalIdx: index("tasks_goal_idx").on(table.goalId),
-    statusIdx: index("tasks_status_idx").on(table.status),
-    assigneeIdx: index("tasks_assignee_idx").on(table.assigneeAgentId),
-    parentIdx: index("tasks_parent_idx").on(table.parentId),
-  })
-);
+const taskSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  goalId: { type: String, required: true },
+  workflowId: { type: String },
+  parentId: { type: String },
+  title: { type: String, required: true },
+  description: { type: String },
+  status: { type: String, required: true, default: "pending" },
+  assigneeAgentId: { type: String },
+  requiredCapabilities: { type: String, required: true, default: "[]" }, // JSON string array
+  dependencies: { type: String, required: true, default: "[]" }, // JSON string array
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true },
+  startedAt: { type: Date },
+  completedAt: { type: Date }
+});
+taskSchema.index({ goalId: 1 });
+taskSchema.index({ status: 1 });
+taskSchema.index({ assigneeAgentId: 1 });
+taskSchema.index({ parentId: 1 });
+
+export const TaskModel = mongoose.models.Task || mongoose.model('Task', taskSchema);
 
 // ==========================================
-// Executions (adapted from heartbeat runs)
+// Executions
 // ==========================================
-export const executions = sqliteTable(
-  "executions",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    taskId: text("task_id").notNull(),
-    agentId: text("agent_id").notNull(),
-    status: text("status").notNull().default("running"), // running, completed, failed
-    result: text("result"), // JSON execution result
-    error: text("error"),
-    startedAt: integer("started_at", { mode: "timestamp" }).notNull(),
-    completedAt: integer("completed_at", { mode: "timestamp" }),
-  },
-  (table) => ({
-    taskIdx: index("executions_task_idx").on(table.taskId),
-    agentIdx: index("executions_agent_idx").on(table.agentId),
-    statusIdx: index("executions_status_idx").on(table.status),
-  })
-);
+const executionSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  taskId: { type: String, required: true },
+  agentId: { type: String, required: true },
+  status: { type: String, required: true, default: "running" },
+  result: { type: String }, // JSON string
+  error: { type: String },
+  startedAt: { type: Date, required: true },
+  completedAt: { type: Date }
+});
+executionSchema.index({ taskId: 1 });
+executionSchema.index({ agentId: 1 });
+executionSchema.index({ status: 1 });
+
+export const ExecutionModel = mongoose.models.Execution || mongoose.model('Execution', executionSchema);
 
 // ==========================================
 // Contexts
 // ==========================================
-export const contexts = sqliteTable(
-  "contexts",
-  {
-    id: text("id").primaryKey(),
-    scope: text("scope").notNull(), // global, goal, workflow, task, agent, execution
-    scopeId: text("scope_id").notNull(), // The ID of the specific scope entity
-    payload: text("payload").notNull(), // JSON
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => ({
-    scopeIdx: index("contexts_scope_idx").on(table.scope, table.scopeId),
-  })
-);
+const contextSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  scope: { type: String, required: true },
+  scopeId: { type: String, required: true },
+  payload: { type: String, required: true }, // JSON string
+  updatedAt: { type: Date, required: true }
+});
+contextSchema.index({ scope: 1, scopeId: 1 });
+
+export const ContextModel = mongoose.models.Context || mongoose.model('Context', contextSchema);
 
 // ==========================================
 // Events
 // ==========================================
-export const events = sqliteTable(
-  "events",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    type: text("type").notNull(),
-    payload: text("payload").notNull(), // JSON
-    status: text("status").notNull().default("pending"), // pending, processed, failed
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    processedAt: integer("processed_at", { mode: "timestamp" }),
-  },
-  (table) => ({
-    statusIdx: index("events_status_idx").on(table.status),
-  })
-);
+const eventSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  type: { type: String, required: true },
+  payload: { type: String, required: true }, // JSON string
+  status: { type: String, required: true, default: "pending" },
+  createdAt: { type: Date, required: true },
+  processedAt: { type: Date }
+});
+eventSchema.index({ status: 1 });
+
+export const EventModel = mongoose.models.Event || mongoose.model('Event', eventSchema);
 
 // ==========================================
 // Artifacts
 // ==========================================
-export const artifacts = sqliteTable(
-  "artifacts",
-  {
-    id: text("id").primaryKey(),
-    taskId: text("task_id").notNull(),
-    agentId: text("agent_id").notNull(),
-    type: text("type").notNull(), // e.g. markdown, code, json
-    content: text("content").notNull(),
-    uri: text("uri"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => ({
-    taskIdx: index("artifacts_task_idx").on(table.taskId),
-  })
-);
+const artifactSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  taskId: { type: String, required: true },
+  agentId: { type: String, required: true },
+  type: { type: String, required: true },
+  content: { type: String, required: true },
+  uri: { type: String },
+  createdAt: { type: Date, required: true }
+});
+artifactSchema.index({ taskId: 1 });
+
+export const ArtifactModel = mongoose.models.Artifact || mongoose.model('Artifact', artifactSchema);
 
 // ==========================================
-// Activity & Governance
+// Activity Logs
 // ==========================================
-export const activityLogs = sqliteTable(
-  "activity_logs",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    agentId: text("agent_id").notNull(),
-    taskId: text("task_id"),
-    action: text("action").notNull(),
-    details: text("details").notNull(), // JSON
-    costCents: integer("cost_cents").notNull().default(0),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => ({
-    agentIdx: index("activity_logs_agent_idx").on(table.agentId),
-    taskIdx: index("activity_logs_task_idx").on(table.taskId),
-  })
-);
+const activityLogSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  agentId: { type: String, required: true },
+  taskId: { type: String },
+  action: { type: String, required: true },
+  details: { type: String, required: true }, // JSON string
+  costCents: { type: Number, required: true, default: 0 },
+  createdAt: { type: Date, required: true }
+});
+activityLogSchema.index({ agentId: 1 });
+activityLogSchema.index({ taskId: 1 });
+
+export const ActivityLogModel = mongoose.models.ActivityLog || mongoose.model('ActivityLog', activityLogSchema);
 
 // ==========================================
-// Onboarding & Projects
+// Projects & Missions
 // ==========================================
-export const projects = sqliteTable(
-  "projects",
-  {
-    id: text("id").primaryKey(),
-    name: text("name").notNull(),
-    status: text("status").notNull().default("active"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  }
-);
+const projectSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  name: { type: String, required: true },
+  status: { type: String, required: true, default: "active" },
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true }
+});
 
-export const missions = sqliteTable(
-  "missions",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id").notNull(),
-    description: text("description").notNull(),
-    status: text("status").notNull().default("active"),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-    updatedAt: integer("updated_at", { mode: "timestamp" }).notNull(),
-  }
-);
+export const ProjectModel = mongoose.models.Project || mongoose.model('Project', projectSchema);
+
+const missionSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String, required: true },
+  description: { type: String, required: true },
+  status: { type: String, required: true, default: "active" },
+  createdAt: { type: Date, required: true },
+  updatedAt: { type: Date, required: true }
+});
+
+export const MissionModel = mongoose.models.Mission || mongoose.model('Mission', missionSchema);
 
 // ==========================================
-// Messages (Chat)
+// Messages
 // ==========================================
-export const messages = sqliteTable(
-  "messages",
-  {
-    id: text("id").primaryKey(),
-    projectId: text("project_id"),
-    goalId: text("goal_id"),
-    taskId: text("task_id"),
-    agentId: text("agent_id").notNull(),
-    sender: text("sender").notNull(),
-    recipient: text("recipient").notNull(),
-    role: text("role").notNull(), // 'user', 'assistant', 'system'
-    content: text("content").notNull(),
-    createdAt: integer("created_at", { mode: "timestamp" }).notNull(),
-  },
-  (table) => ({
-    agentIdx: index("messages_agent_idx").on(table.agentId),
-    taskIdx: index("messages_task_idx").on(table.taskId),
-    goalIdx: index("messages_goal_idx").on(table.goalId),
-  })
-);
+const messageSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String },
+  goalId: { type: String },
+  taskId: { type: String },
+  agentId: { type: String, required: true },
+  sender: { type: String, required: true },
+  recipient: { type: String, required: true },
+  role: { type: String, required: true },
+  content: { type: String, required: true },
+  createdAt: { type: Date, required: true }
+});
+messageSchema.index({ agentId: 1 });
+messageSchema.index({ taskId: 1 });
+messageSchema.index({ goalId: 1 });
+
+export const MessageModel = mongoose.models.Message || mongoose.model('Message', messageSchema);

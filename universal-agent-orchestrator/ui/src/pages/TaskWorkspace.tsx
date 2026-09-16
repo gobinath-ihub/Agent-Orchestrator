@@ -160,8 +160,7 @@ export default function TaskWorkspace() {
               <span><strong className="text-dark-text">{completedTasks}/{subTasks.length}</strong> done</span>
               <span><strong className="text-dark-text">{subTasks.filter(t => t.status === 'in_progress').length}</strong> in progress</span>
               <span><strong className="text-dark-text">0</strong> blocked</span>
-              <span><strong className="text-dark-text">4.4M</strong> tokens</span>
-              <span><strong className="text-dark-text">10m 6s</strong> runtime</span>
+
             </div>
             {subTasks.length > 0 && <span className="text-tertiary-text text-right truncate pl-4">Next up: {subTasks.find(t => t.status !== 'completed')?.title || "Done"}</span>}
           </div>

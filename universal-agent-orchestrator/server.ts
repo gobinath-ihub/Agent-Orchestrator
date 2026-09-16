@@ -7,9 +7,7 @@ import { randomUUID } from 'crypto';
 import './core/execution/engine'; // load execution engine
 import { capabilityRegistry } from './registry/capabilities';
 import { llmFactory } from './llm';
-import { db } from './storage/db';
-import { projects, missions, tasks, goals } from './storage/schema';
-import { eq } from 'drizzle-orm';
+import { ProjectModel, MissionModel, TaskModel, GoalModel } from './storage/schema';
 import { OrchestrationError } from './core/orchestrator/errors';
 
 const app = express();
@@ -322,20 +320,20 @@ app.post('/api/agents/:id/chat', async (req, res) => {
       let goalContext = "";
 
       if (agent.projectId) {
-        const proj = await db.select().from(projects).where(eq(projects.id, agent.projectId)).get();
+        const proj = await ProjectModel.findOne({ id: agent.projectId }).lean();
         if (proj) projectContext = proj.name;
         
-        const mission = await db.select().from(missions).where(eq(missions.projectId, agent.projectId)).get();
+        const mission = await MissionModel.findOne({ projectId: agent.projectId }).lean();
         if (mission) missionContext = mission.description;
       }
 
       if (taskId) {
-        const task = await db.select().from(tasks).where(eq(tasks.id, taskId)).get();
+        const task = await TaskModel.findOne({ id: taskId }).lean();
         if (task) {
           taskContext = `\nASSIGNED TASK:\n${task.title}\n\nTASK DESCRIPTION:\n${task.description || ''}`;
           
           if (task.goalId) {
-            const goal = await db.select().from(goals).where(eq(goals.id, task.goalId)).get();
+            const goal = await GoalModel.findOne({ id: task.goalId }).lean();
             if (goal) {
               goalContext = `\nORIGINAL USER REQUEST:\n${goal.description}\n\nCEO OBJECTIVE:\n${goal.description}\n`;
             }

@@ -8,11 +8,11 @@ export class MockProvider implements LLMProvider {
     return true; // Mock is always configured
   }
 
-  async analyzeGoal(projectContext: string, missionContext: string, goalDescription: string, apiKey?: string): Promise<LLMPlanOutput> {
+  async analyzeGoal(prompt: string, apiKey?: string): Promise<LLMPlanOutput> {
     // Simulate network delay and processing time
     await new Promise(resolve => setTimeout(resolve, 1500));
     
-    const text = (projectContext + " " + missionContext + " " + goalDescription).toLowerCase();
+    const text = prompt.toLowerCase();
     
     let cSuiteLeaders: any[] = [];
 
@@ -54,7 +54,7 @@ export class MockProvider implements LLMProvider {
           systemPrompt: "You are the CTO responsible for technology.",
           priority: "required",
           tasks: [
-            { title: "Define Technical Architecture", description: `Design the technical architecture relevant to: ${goalDescription}`, dependencies: [] }
+            { title: "Define Technical Architecture", description: `Design the technical architecture relevant to the prompt.`, dependencies: [] }
           ]
         },
         {
@@ -66,7 +66,7 @@ export class MockProvider implements LLMProvider {
           systemPrompt: "You are the CPO responsible for product strategy.",
           priority: "required",
           tasks: [
-            { title: "Define Product Strategy", description: `Design the product strategy relevant to: ${goalDescription}`, dependencies: [] }
+            { title: "Define Product Strategy", description: `Design the product strategy relevant to the prompt.`, dependencies: [] }
           ]
         }
       ];
@@ -75,7 +75,7 @@ export class MockProvider implements LLMProvider {
     return {
       analysis: {
         summary: "Mock analysis of the goal based on the project and mission.",
-        objective: goalDescription,
+        objective: "Mock objective",
         requiredCapabilities: ["technology", "product"]
       },
       cSuiteLeaders

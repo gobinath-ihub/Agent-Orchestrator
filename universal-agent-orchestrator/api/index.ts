@@ -7,24 +7,30 @@ import { eventEngine } from "../core/execution/events";
 import { governanceService } from "../governance";
 import { ceoAgent } from "../core/orchestrator/ceo";
 
-import { db } from "../storage/db";
-import { goals, tasks, workflows, agents, executions, events as eventsTable, projects, missions, messages } from "../storage/schema";
-import { eq } from "drizzle-orm";
+import { 
+  ProjectModel, 
+  AgentModel, 
+  MissionModel, 
+  GoalModel, 
+  OrchestrationRunModel, 
+  WorkflowModel, 
+  TaskModel, 
+  ExecutionModel, 
+  EventModel, 
+  MessageModel 
+} from "../storage/schema";
 import { randomUUID } from "crypto";
+import * as fs from "fs";
+import * as path from "path";
 
 export class OrchestrationAPI {
   // Projects
   async createProject(name: string) {
     const id = randomUUID();
     const now = new Date();
-    await db.insert(projects).values({ id, name, createdAt: now, updatedAt: now });
+    await ProjectModel.create({ id, name, createdAt: now, updatedAt: now });
 
-    const existingCeos = await db.select().from(agents).where(
-      require("drizzle-orm").and(
-        require("drizzle-orm").eq(agents.projectId, id),
-        require("drizzle-orm").eq(agents.isDefault, true)
-      )
-    );
+    const existingCeos = await AgentModel.find({ projectId: id, isDefault: true }).lean();
 
     if (existingCeos.length === 0) {
       await agentService.createAgent({
@@ -36,7 +42,7 @@ export class OrchestrationAPI {
         adapterType: "nvidia",
         status: "ready",
         capabilities: ["orchestration", "planning"],
-        systemInstructions: require("fs").readFileSync(require("path").join(process.cwd(), "CEO_INSTRUCTIONS.md"), "utf-8")
+        systemInstructions: fs.readFileSync(path.join(process.cwd(), "CEO_INSTRUCTIONS.md"), "utf-8")
       });
     }
 
@@ -44,29 +50,29 @@ export class OrchestrationAPI {
   }
 
   async getProjects() {
-    return db.select().from(projects).all();
+    return await ProjectModel.find().lean();
   }
 
   async deleteProject(id: string) {
-    await db.delete(projects).where(eq(projects.id, id));
-    await db.delete(agents).where(eq(agents.projectId, id));
-    await db.delete(missions).where(eq(missions.projectId, id));
-    await db.delete(goals).where(eq(goals.projectId, id));
-    await db.delete(workflows).where(eq(workflows.projectId, id));
-    await db.delete(tasks).where(eq(tasks.projectId, id));
-    await db.delete(executions).where(eq(executions.projectId, id));
-    await db.delete(eventsTable).where(eq(eventsTable.projectId, id));
+    await ProjectModel.deleteOne({ id });
+    await AgentModel.deleteMany({ projectId: id });
+    await MissionModel.deleteMany({ projectId: id });
+    await GoalModel.deleteMany({ projectId: id });
+    await WorkflowModel.deleteMany({ projectId: id });
+    await TaskModel.deleteMany({ projectId: id });
+    await ExecutionModel.deleteMany({ projectId: id });
+    await EventModel.deleteMany({ projectId: id });
   }
 
   // Missions
   async createMission(projectId: string, description: string) {
     const id = randomUUID();
-    await db.insert(missions).values({ id, projectId, description, createdAt: new Date(), updatedAt: new Date() });
+    await MissionModel.create({ id, projectId, description, createdAt: new Date(), updatedAt: new Date() });
     return { id, projectId, description };
   }
 
   async getMissions(projectId: string) {
-    return db.select().from(missions).where(eq(missions.projectId, projectId)).all();
+    return await MissionModel.find({ projectId }).lean();
   }
 
   // Goal & Workflow Planning
@@ -78,13 +84,13 @@ export class OrchestrationAPI {
   async orchestrateGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string) {
     const goalId = existingGoalId || randomUUID();
     
-    const existingRun = await db.select().from(require("../storage/schema").orchestrationRuns).where(eq(require("../storage/schema").orchestrationRuns.goalId, goalId)).get();
+    const existingRun = await OrchestrationRunModel.findOne({ goalId }).lean();
     if (existingRun && ['pending', 'running', 'retrying'].includes(existingRun.status)) {
        return { runId: existingRun.id, goalId, status: existingRun.status };
     }
     
     if (!existingGoalId) {
-      await db.insert(goals).values({
+      await GoalModel.create({
         id: goalId,
         projectId: projectId || null,
         description: goalDescription,
@@ -95,7 +101,7 @@ export class OrchestrationAPI {
     }
 
     const runId = randomUUID();
-    await db.insert(require("../storage/schema").orchestrationRuns).values({
+    await OrchestrationRunModel.create({
       id: runId,
       goalId,
       projectId: projectId || null,
@@ -109,7 +115,7 @@ export class OrchestrationAPI {
   }
   
   async getOrchestrationRun(runId: string) {
-     return db.select().from(require("../storage/schema").orchestrationRuns).where(eq(require("../storage/schema").orchestrationRuns.id, runId)).get();
+     return await OrchestrationRunModel.findOne({ id: runId }).lean();
   }
 
   async executePlan(workflowTemplate: WorkflowTemplate) {
@@ -172,44 +178,44 @@ export class OrchestrationAPI {
 
   async getAllTasks(projectId?: string) {
     if (projectId) {
-      return db.select().from(tasks).where(eq(tasks.projectId, projectId)).all();
+      return await TaskModel.find({ projectId }).lean();
     }
-    return db.select().from(tasks).all();
+    return await TaskModel.find().lean();
   }
 
   async getGoals(projectId?: string) {
     if (projectId) {
-      return db.select().from(goals).where(eq(goals.projectId, projectId)).all();
+      return await GoalModel.find({ projectId }).lean();
     }
-    return db.select().from(goals).all();
+    return await GoalModel.find().lean();
   }
 
   async getWorkflows(projectId?: string) {
     if (projectId) {
-      return db.select().from(workflows).where(eq(workflows.projectId, projectId)).all();
+      return await WorkflowModel.find({ projectId }).lean();
     }
-    return db.select().from(workflows).all();
+    return await WorkflowModel.find().lean();
   }
 
   async getAllAgents(projectId?: string) {
     if (projectId) {
-      return db.select().from(agents).where(eq(agents.projectId, projectId)).all();
+      return await AgentModel.find({ projectId }).lean();
     }
-    return db.select().from(agents).all();
+    return await AgentModel.find().lean();
   }
 
   async getEvents(projectId?: string) {
     if (projectId) {
-      return db.select().from(eventsTable).where(eq(eventsTable.projectId, projectId)).orderBy(eventsTable.createdAt).all();
+      return await EventModel.find({ projectId }).sort({ createdAt: 1 }).lean();
     }
-    return db.select().from(eventsTable).orderBy(eventsTable.createdAt).all();
+    return await EventModel.find().sort({ createdAt: 1 }).lean();
   }
 
   async getExecutions(projectId?: string) {
     if (projectId) {
-      return db.select().from(executions).where(eq(executions.projectId, projectId)).all();
+      return await ExecutionModel.find({ projectId }).lean();
     }
-    return db.select().from(executions).all();
+    return await ExecutionModel.find().lean();
   }
 
   // Governance
@@ -231,20 +237,15 @@ export class OrchestrationAPI {
       content: data.content,
       createdAt: new Date()
     };
-    await db.insert(messages).values(msg);
+    await MessageModel.create(msg);
     return msg;
   }
 
   async getMessages(agentId: string, taskId?: string) {
     if (taskId) {
-      return db.select().from(messages).where(
-        require("drizzle-orm").and(
-          require("drizzle-orm").eq(messages.agentId, agentId),
-          require("drizzle-orm").eq(messages.taskId, taskId)
-        )
-      ).all();
+      return await MessageModel.find({ agentId, taskId }).lean();
     }
-    return db.select().from(messages).where(eq(messages.agentId, agentId)).all();
+    return await MessageModel.find({ agentId }).lean();
   }
 }
 

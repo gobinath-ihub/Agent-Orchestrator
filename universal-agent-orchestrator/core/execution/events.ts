@@ -1,9 +1,7 @@
 import { EventEmitter } from "events";
-import { db } from "../../storage/db";
-import { events as eventsTable, goals, tasks } from "../../storage/schema";
+import { EventModel, GoalModel, TaskModel } from "../../storage/schema";
 import { SystemEvent } from "../../adapters/contract";
 import { randomUUID } from "crypto";
-import { eq } from "drizzle-orm";
 
 class EventEngine extends EventEmitter {
   constructor() {
@@ -25,18 +23,18 @@ class EventEngine extends EventEmitter {
 
     let pId = (event as any).projectId || (event.payload as any)?.projectId;
     if (!pId && (event.payload as any)?.goalId) {
-      const goal = await db.select().from(goals).where(eq(goals.id, (event.payload as any).goalId)).get();
+      const goal = await GoalModel.findOne({ id: (event.payload as any).goalId }).lean();
       if (goal) pId = goal.projectId;
     }
     if (!pId && (event.payload as any)?.taskId) {
-      const task = await db.select().from(tasks).where(eq(tasks.id, (event.payload as any).taskId)).get();
+      const task = await TaskModel.findOne({ id: (event.payload as any).taskId }).lean();
       if (task) pId = task.projectId;
     }
 
     // 1. Persist the event
-    await db.insert(eventsTable).values({
+    await EventModel.create({
       id,
-      projectId: pId,
+      projectId: pId || null,
       type: event.type,
       payload: JSON.stringify(event.payload),
       status: "pending",
@@ -52,15 +50,17 @@ class EventEngine extends EventEmitter {
   }
 
   async markProcessed(eventId: string) {
-    await db.update(eventsTable)
-      .set({ status: "processed", processedAt: new Date() })
-      .where(eq(eventsTable.id, eventId));
+    await EventModel.updateOne(
+      { id: eventId },
+      { $set: { status: "processed", processedAt: new Date() } }
+    );
   }
 
   async markFailed(eventId: string) {
-    await db.update(eventsTable)
-      .set({ status: "failed", processedAt: new Date() })
-      .where(eq(eventsTable.id, eventId));
+    await EventModel.updateOne(
+      { id: eventId },
+      { $set: { status: "failed", processedAt: new Date() } }
+    );
   }
 }
 

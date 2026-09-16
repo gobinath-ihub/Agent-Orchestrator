@@ -42,8 +42,9 @@ export class RealClaudeAgentRuntime implements UniversalAgentContract {
         output: response.content[0].type === 'text' ? response.content[0].text : JSON.stringify(response.content)
       };
     } catch (e: any) {
-       return {
-        status: "failed",
+      return {
+        status: "failure",
+        output: null,
         error: e.message
       };
     }

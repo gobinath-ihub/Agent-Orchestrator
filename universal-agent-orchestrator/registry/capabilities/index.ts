@@ -1,7 +1,5 @@
-import { db } from "../../storage/db";
-import { capabilities } from "../../storage/schema";
+import { CapabilityModel } from "../../storage/schema";
 import { randomUUID } from "crypto";
-import { eq } from "drizzle-orm";
 import { Capability } from "../../adapters/contract";
 
 export class CapabilityRegistry {
@@ -14,25 +12,24 @@ export class CapabilityRegistry {
 
     const id = randomUUID();
     
-    const [newCapability] = await db.insert(capabilities).values({
+    const newCapability = await CapabilityModel.create({
       id,
       name: data.name,
       description: data.description,
       inputSchema: JSON.stringify(data.inputSchema),
       outputSchema: data.outputSchema ? JSON.stringify(data.outputSchema) : null,
       createdAt: new Date(),
-    }).returning();
+    });
 
-    return newCapability;
+    return newCapability.toObject();
   }
 
   async getCapability(name: string) {
-    const rows = await db.select().from(capabilities).where(eq(capabilities.name, name));
-    return rows[0] || null;
+    return await CapabilityModel.findOne({ name }).lean();
   }
 
   async listCapabilities() {
-    return db.select().from(capabilities);
+    return await CapabilityModel.find().lean();
   }
 }
 

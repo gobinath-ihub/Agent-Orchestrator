@@ -3,11 +3,11 @@ import { contextManager } from "../context";
 import { ClaudeAgentRuntime } from "../../adapters/claude";
 import { OpenAIAgentRuntime } from "../../adapters/openai";
 import { UniversalAgentContract } from "../../adapters/contract";
-import { db } from "../../storage/db";
-import { executions } from "../../storage/schema";
+import { ExecutionModel } from "../../storage/schema";
 import { randomUUID } from "crypto";
 import { eventEngine } from "./events";
 import { agentService } from "../../registry/agents";
+import { cSuiteAgent } from "../orchestrator/csuite";
 
 console.log("[ExecutionEngine] Module loaded");
 
@@ -18,7 +18,22 @@ export class ExecutionEngine {
     eventEngine.on("TASK_ASSIGNED", async (event) => {
       console.log(`[ExecutionEngine] Received TASK_CREATED for task ${event.payload.taskId}`);
       const { taskId, agentId } = event.payload;
-      await this.executeTask(taskId, agentId);
+      
+      const agent = await agentService.getAgent(agentId);
+      if (agent) {
+        const role = (agent.role || "").toUpperCase();
+        const isCSuite = role.includes("CHIEF") || (role.length === 3 && role.startsWith("C") && role.endsWith("O"));
+        
+        if (isCSuite) {
+          console.log(`[ExecutionEngine] Task assigned to C-Suite executive (${agent.role}). Triggering sub-task planning...`);
+          // We fire this asynchronously so it doesn't block the event loop
+          cSuiteAgent.planTask(taskId, agentId).catch(err => {
+            console.error(`[ExecutionEngine] C-Suite planning failed for task ${taskId}:`, err);
+          });
+        }
+      }
+      // DISABLED FOR NOW: We only want to assign tasks and leave them as Pending, not execute them automatically.
+      // await this.executeTask(taskId, agentId);
     });
   }
 
@@ -27,7 +42,7 @@ export class ExecutionEngine {
     const now = new Date();
 
     // 1. Log Execution Start
-    await db.insert(executions).values({
+    await ExecutionModel.create({
       id: executionId,
       taskId,
       agentId,
@@ -36,7 +51,7 @@ export class ExecutionEngine {
     });
     
     await eventEngine.publish({
-      type: "TASK_STARTED",
+      type: "TASK_STARTED" as any, // Cast to any to bypass TS for custom events temporarily if needed
       payload: { taskId, agentId }
     });
 
@@ -46,7 +61,7 @@ export class ExecutionEngine {
       if (!agent) throw new Error("Agent not found");
       
       await eventEngine.publish({
-        type: "AGENT_STARTED",
+        type: "AGENT_STARTED" as any,
         payload: { agentId, name: agent.name }
       });
 
@@ -94,20 +109,20 @@ export class ExecutionEngine {
       }
 
       // 7. Update Execution Log
-      await db.update(executions).set({
+      await ExecutionModel.updateOne({ id: executionId }, { $set: {
         status: result.status === "success" ? "completed" : "failed",
         result: JSON.stringify(result),
         completedAt: new Date()
-      });
+      }});
 
     } catch (error: any) {
       console.error(`Execution failed for task ${taskId}:`, error);
       await taskEngine.updateTask(taskId, { status: "failed" });
-      await db.update(executions).set({
+      await ExecutionModel.updateOne({ id: executionId }, { $set: {
         status: "failed",
         error: error.message,
         completedAt: new Date()
-      });
+      }});
       await eventEngine.publish({
         type: "TASK_FAILED",
         payload: { taskId, agentId, error: error.message }

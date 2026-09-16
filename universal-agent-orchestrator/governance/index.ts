@@ -1,14 +1,12 @@
-import { db } from "../storage/db";
-import { activityLogs, agents } from "../storage/schema";
+import { ActivityLogModel, AgentModel } from "../storage/schema";
 import { randomUUID } from "crypto";
-import { eq } from "drizzle-orm";
 import { eventEngine } from "../core/execution/events";
 
 export class ActivityLogService {
   async logAction(agentId: string, action: string, details: Record<string, any>, taskId?: string, costCents: number = 0) {
     const id = randomUUID();
     
-    await db.insert(activityLogs).values({
+    await ActivityLogModel.create({
       id,
       agentId,
       taskId: taskId || null,
@@ -20,12 +18,12 @@ export class ActivityLogService {
 
     if (costCents > 0) {
       // Deduct from agent budget
-      const agentRows = await db.select().from(agents).where(eq(agents.id, agentId));
-      if (agentRows[0]) {
-        const spent = agentRows[0].spentMonthlyCents + costCents;
-        await db.update(agents).set({ spentMonthlyCents: spent }).where(eq(agents.id, agentId));
+      const agent = await AgentModel.findOne({ id: agentId }).lean();
+      if (agent) {
+        const spent = agent.spentMonthlyCents + costCents;
+        await AgentModel.updateOne({ id: agentId }, { $set: { spentMonthlyCents: spent } });
         
-        if (spent > agentRows[0].budgetMonthlyCents) {
+        if (spent > agent.budgetMonthlyCents) {
           // Trigger budget escalation
           await governanceService.escalate(agentId, taskId, "Budget exceeded");
         }
@@ -40,7 +38,7 @@ export class GovernanceService {
     await activityLogService.logAction(agentId, "Escalation", { reason }, taskId);
     
     // 2. Pause Agent (optional, depending on strictness)
-    await db.update(agents).set({ status: "paused" }).where(eq(agents.id, agentId));
+    await AgentModel.updateOne({ id: agentId }, { $set: { status: "paused" } });
 
     // 3. Emit human-in-the-loop event
     await eventEngine.publish({
@@ -53,7 +51,7 @@ export class GovernanceService {
     await activityLogService.logAction(agentId, "Escalation Resolved", { approved }, taskId);
     
     if (approved) {
-      await db.update(agents).set({ status: "idle" }).where(eq(agents.id, agentId));
+      await AgentModel.updateOne({ id: agentId }, { $set: { status: "idle" } });
       if (taskId) {
         // Re-wake task
         await eventEngine.publish({

@@ -153,7 +153,7 @@ export default function AgentWorkspace() {
         <div className="bg-surface-white border border-border-subtle rounded-2xl p-5 shadow-sm">
           <details className="group cursor-pointer">
             <summary className="font-bold text-sm text-dark-text uppercase tracking-wider mb-2 flex items-center outline-none">
-              <span className="flex-1">Dynamic Agent Context</span>
+              <span className="flex-1">Agent Context</span>
               <span className="text-brand-blue group-open:rotate-180 transition-transform">▼</span>
             </summary>
             <div className="pt-4 space-y-4 text-sm border-t border-border-subtle mt-2">
@@ -183,8 +183,7 @@ export default function AgentWorkspace() {
             <div className="flex space-x-6">
               <span><strong className="text-dark-text">{completedTasks}/{tasks.length}</strong> done</span>
               <span><strong className="text-dark-text">{tasks.filter(t => t.status === 'running' || t.status === 'in_progress').length}</strong> in progress</span>
-              <span><strong className="text-dark-text">4.4M</strong> tokens</span>
-              <span><strong className="text-dark-text">10m 6s</strong> runtime</span>
+
             </div>
             {tasks.length > 0 && <span className="text-tertiary-text text-right truncate pl-4">Next up: {tasks.find(t => t.status !== 'completed')?.title || "Done"}</span>}
           </div>

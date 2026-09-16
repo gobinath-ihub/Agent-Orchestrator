@@ -1,6 +1,6 @@
 // Framework Core Contracts
 
-export type EventType = "TASK_CREATED" | "TASK_COMPLETED" | "TASK_FAILED" | "AGENT_WAKEUP" | "DEPENDENCY_MET" | "ESCALATION" | "TOOL_CALLED" | "WORKFLOW_COMPLETED";
+export type EventType = string;
 
 export interface SystemEvent {
   id: string;
@@ -25,6 +25,7 @@ export interface Capability {
 
 export interface Task {
   id: string;
+  title: string;
   goalId: string;
   description: string;
   requiredCapabilities: string[];

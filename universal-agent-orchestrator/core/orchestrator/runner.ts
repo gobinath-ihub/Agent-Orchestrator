@@ -1,6 +1,4 @@
-import { db } from "../../storage/db";
-import { orchestrationRuns, goals } from "../../storage/schema";
-import { eq, inArray } from "drizzle-orm";
+import { OrchestrationRunModel, GoalModel } from "../../storage/schema";
 import { ceoAgent } from "./ceo";
 import { OrchestrationError } from "./errors";
 
@@ -30,20 +28,20 @@ export class HeartbeatRunner {
   }
 
   private async processPendingRuns() {
-    const runs = await db.select().from(orchestrationRuns).where(inArray(orchestrationRuns.status, ['pending', 'retrying'])).all();
+    const runs = await OrchestrationRunModel.find({ status: { $in: ['pending', 'retrying'] } }).lean();
     
     for (const run of runs) {
       // Mark as running
-      await db.update(orchestrationRuns).set({ status: 'running', updatedAt: new Date() }).where(eq(orchestrationRuns.id, run.id));
+      await OrchestrationRunModel.updateOne({ id: run.id }, { $set: { status: 'running', updatedAt: new Date() } });
       console.log(`[Heartbeat] Processing run ${run.id} for goal ${run.goalId}`);
       
       try {
-        const goalRecord = await db.select().from(goals).where(eq(goals.id, run.goalId)).get();
+        const goalRecord = await GoalModel.findOne({ id: run.goalId }).lean();
         if (!goalRecord) throw new Error("Goal not found");
 
         await ceoAgent.planGoal(goalRecord.description, run.projectId || undefined, undefined, run.goalId);
         
-        await db.update(orchestrationRuns).set({ status: 'succeeded', completedAt: new Date(), updatedAt: new Date() }).where(eq(orchestrationRuns.id, run.id));
+        await OrchestrationRunModel.updateOne({ id: run.id }, { $set: { status: 'succeeded', completedAt: new Date(), updatedAt: new Date() } });
         console.log(`[Heartbeat] Run ${run.id} succeeded.`);
       } catch (err: any) {
         const attempt = run.attempt + 1;
@@ -56,20 +54,20 @@ export class HeartbeatRunner {
 
         if (retryable && attempt < maxRetries) {
            console.warn(`[Heartbeat] Run ${run.id} transient failure. Scheduling retry (${attempt}/${maxRetries}): ${err.message}`);
-           await db.update(orchestrationRuns).set({ 
+           await OrchestrationRunModel.updateOne({ id: run.id }, { $set: { 
              status: 'retrying', 
              attempt, 
              lastError: err.message,
              updatedAt: new Date() 
-           }).where(eq(orchestrationRuns.id, run.id));
+           }});
         } else {
            console.error(`[Heartbeat] Run ${run.id} terminal failure: ${err.message}`);
-           await db.update(orchestrationRuns).set({ 
+           await OrchestrationRunModel.updateOne({ id: run.id }, { $set: { 
              status: 'failed', 
              attempt,
              lastError: err.message,
              updatedAt: new Date() 
-           }).where(eq(orchestrationRuns.id, run.id));
+           }});
         }
       }
     }

@@ -1,6 +1,4 @@
-import { eq } from "drizzle-orm";
-import { db } from "../../storage/db";
-import { agents } from "../../storage/schema";
+import { AgentModel } from "../../storage/schema";
 import { randomUUID } from "crypto";
 
 export interface CreateAgentOptions {
@@ -31,12 +29,11 @@ export interface UpdateAgentOptions {
 
 export class AgentService {
   async getAgent(id: string) {
-    const rows = await db.select().from(agents).where(eq(agents.id, id));
-    return rows[0] || null;
+    return await AgentModel.findOne({ id }).lean();
   }
 
   async listAgents() {
-    return db.select().from(agents);
+    return await AgentModel.find().lean();
   }
 
   async createAgent(data: CreateAgentOptions) {
@@ -50,7 +47,7 @@ export class AgentService {
     const id = randomUUID();
     const now = new Date();
 
-    const [newAgent] = await db.insert(agents).values({
+    const newAgent = await AgentModel.create({
       id,
       projectId: data.projectId || null,
       name: data.name,
@@ -65,9 +62,9 @@ export class AgentService {
       capabilities: JSON.stringify(data.capabilities || []),
       createdAt: now,
       updatedAt: now,
-    }).returning();
+    });
 
-    return newAgent;
+    return newAgent.toObject();
   }
 
   async updateAgent(id: string, data: UpdateAgentOptions) {
@@ -91,17 +88,11 @@ export class AgentService {
     if (data.systemInstructions !== undefined) updates.systemInstructions = data.systemInstructions;
     if (data.adapterConfig !== undefined) updates.adapterConfig = JSON.stringify(data.adapterConfig);
 
-    const [updated] = await db.update(agents)
-      .set(updates)
-      .where(eq(agents.id, id))
-      .returning();
-
-    return updated;
+    await AgentModel.updateOne({ id }, { $set: updates });
+    return await this.getAgent(id);
   }
 
   async deleteAgent(id: string) {
-    // Soft delete by updating status to terminated, or hard delete?
-    // Following paperclip, we might set status to terminated.
     return this.updateAgent(id, { status: "offline" });
   }
 

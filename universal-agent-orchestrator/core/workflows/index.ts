@@ -1,5 +1,4 @@
-import { db } from "../../storage/db";
-import { workflows, goals } from "../../storage/schema";
+import { WorkflowModel } from "../../storage/schema";
 import { taskEngine, CreateTaskOptions } from "../tasks";
 import { randomUUID } from "crypto";
 import { eventEngine } from "../execution/events";
@@ -30,7 +29,7 @@ export class WorkflowEngine {
       }
     });
 
-    const [workflow] = await db.insert(workflows).values({
+    const workflow = await WorkflowModel.create({
       id: workflowId,
       projectId: template.projectId,
       goalId: template.goalId,
@@ -38,7 +37,7 @@ export class WorkflowEngine {
       edges: JSON.stringify(edges),
       createdAt: now,
       updatedAt: now
-    }).returning();
+    });
 
     // 2. Create Tasks
     // Map template temporary IDs to actual DB IDs
@@ -65,13 +64,13 @@ export class WorkflowEngine {
       if (t.assigneeAgentId && createdTask.status === "pending") {
         await taskEngine.assignTask(createdTask.id, t.assigneeAgentId);
         await eventEngine.publish({
-          type: "TASK_ASSIGNED",
+          type: "TASK_ASSIGNED" as any,
           payload: { taskId: createdTask.id, agentId: t.assigneeAgentId }
         });
       }
     }
 
-    return workflow;
+    return workflow.toObject();
   }
 }
 

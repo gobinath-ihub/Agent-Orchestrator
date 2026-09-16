@@ -34,8 +34,7 @@ async function run() {
   });
 
   console.log("\nStarting E2E Workflow: 'Research the history of Rome and create a two-paragraph summary.'");
-  
-  await api.startGoal("Research the history of Rome and create a two-paragraph summary.");
+  const result = await api.orchestrateGoal("Research the history of Rome and create a two-paragraph summary.");
 
   console.log("Workflow started! Waiting for dynamic agent creation and task execution...");
   
