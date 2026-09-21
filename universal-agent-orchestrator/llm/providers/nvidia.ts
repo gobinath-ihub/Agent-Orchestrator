@@ -27,7 +27,7 @@ export class NVIDIAProvider implements LLMProvider {
     }
 
     const REQUEST_TIMEOUT_MS = 180000; // 3 minutes per single request
-    
+
     const controller = new AbortController();
     const reqTimeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
@@ -51,21 +51,21 @@ export class NVIDIAProvider implements LLMProvider {
         }),
         signal: controller.signal
       });
-      
+
       clearTimeout(reqTimeout);
-      
+
       if (!response.ok) {
         const status = response.status;
-        
+
         // Non-retryable errors
         if ([400, 401, 403, 404, 422].includes(status)) {
-           if (status === 401 || status === 403) {
-             throw new OrchestrationError("The AI service configuration is invalid. Check API keys.", "LLM_AUTHENTICATION_ERROR", false);
-           }
-           const errText = await response.text();
-           throw new OrchestrationError(`AI Service rejected request: ${status} - ${errText}`, "ORCHESTRATION_FAILED", false);
+          if (status === 401 || status === 403) {
+            throw new OrchestrationError("The AI service configuration is invalid. Check API keys.", "LLM_AUTHENTICATION_ERROR", false);
+          }
+          const errText = await response.text();
+          throw new OrchestrationError(`AI Service rejected request: ${status} - ${errText}`, "ORCHESTRATION_FAILED", false);
         }
-        
+
         // Retryable errors: 408, 429, 500, 502, 503, 504
         if (status === 429) {
           throw new OrchestrationError("Too many AI requests were made. Please wait and try again.", "LLM_RATE_LIMITED", true);
@@ -74,9 +74,9 @@ export class NVIDIAProvider implements LLMProvider {
       }
     } catch (e: any) {
       clearTimeout(reqTimeout);
-      
+
       if (e instanceof OrchestrationError) throw e;
-      
+
       if (e.name === 'AbortError') {
         throw new OrchestrationError("The AI request timed out.", "LLM_TIMEOUT", true);
       }
@@ -94,7 +94,7 @@ export class NVIDIAProvider implements LLMProvider {
       }
       const jsonStr = content.substring(startIndex, endIndex + 1);
       const parsed = JSON.parse(jsonStr) as LLMPlanOutput;
-      
+
       // Validate structure (using the updated schema properties)
       if (!parsed.analysis || !parsed.cSuiteLeaders || !Array.isArray(parsed.cSuiteLeaders)) {
         throw new OrchestrationError("The AI service returned an incomplete workforce plan.", "LLM_INVALID_RESPONSE", true);
@@ -129,7 +129,7 @@ export class NVIDIAProvider implements LLMProvider {
     if (!model.trim()) {
       throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
     }
-    
+
     const controller = new AbortController();
     const timeoutId = setTimeout(() => controller.abort(), 60000);
 
@@ -158,7 +158,7 @@ export class NVIDIAProvider implements LLMProvider {
           }),
           signal: controller.signal
         });
-        
+
         if (response.ok || (response.status !== 503 && response.status !== 429)) {
           break; // success or non-retriable error
         }
@@ -175,7 +175,7 @@ export class NVIDIAProvider implements LLMProvider {
       }
     }
     clearTimeout(timeoutId);
-    
+
     if (!response) {
       throw new Error("NVIDIA API failed completely after retries.");
     }

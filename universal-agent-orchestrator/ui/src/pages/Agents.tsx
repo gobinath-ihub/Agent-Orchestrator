@@ -88,7 +88,7 @@ export default function Agents() {
                     {isCEO && <span className="text-[10px] uppercase tracking-wider bg-primary text-primary-foreground px-2 py-0.5 rounded-full">DEFAULT ORCHESTRATOR</span>}
                   </div>
                   <span className="text-xs text-muted-foreground">
-                    Type: {isCEO ? 'System Agent' : (agent.type === 'dynamic' ? 'Dynamic Agent' : 'C-Suite Executive')}
+                    Type: {isCEO ? 'System Agent' : (agent.type === 'DYNAMIC_AGENT' ? 'Dynamic Specialist' : 'C-Suite Executive')}
                   </span>
                 </td>
                 <td className="p-4 text-muted-foreground">{agent.role}</td>
@@ -102,7 +102,7 @@ export default function Agents() {
                 <td className="p-4 text-muted-foreground">{agent.adapterType}</td>
                 <td className="p-4">
                   <div className="flex flex-wrap gap-2">
-                    {JSON.parse(agent.capabilities || "[]").map((cap: string, i: number) => (
+                    {(Array.isArray(agent.capabilities) ? agent.capabilities : JSON.parse(agent.capabilities || "[]")).map((cap: string, i: number) => (
                       <span key={i} className="px-2 py-1 bg-light-blue-surface text-brand-blue rounded text-xs">{cap}</span>
                     ))}
                   </div>
@@ -176,7 +176,7 @@ export default function Agents() {
                       </div>
                       <div>
                         <label className="block text-xs font-semibold text-muted-foreground mb-1.5 uppercase tracking-wider">Capabilities</label>
-                        <textarea disabled className="w-full bg-muted/50 border border-border rounded-lg px-3 py-2 text-muted-foreground cursor-not-allowed text-sm h-24 resize-none" value={JSON.parse(editingAgent.capabilities || "[]").join(', ')} />
+                        <textarea disabled className="w-full bg-muted/50 border border-border rounded-lg px-3 py-2 text-muted-foreground cursor-not-allowed text-sm h-24 resize-none" value={(Array.isArray(editingAgent.capabilities) ? editingAgent.capabilities : JSON.parse(editingAgent.capabilities || "[]")).join(', ')} />
                       </div>
                     </div>
                   </div>

@@ -76,7 +76,6 @@ export class CEOAgent {
       });
 
       const provider = llmFactory.getProvider("nvidia");
-      
       let apiKey;
       const ceoRecord = await AgentModel.findOne({ isDefault: true }).lean();
       if (ceoRecord && ceoRecord.adapterConfig) {

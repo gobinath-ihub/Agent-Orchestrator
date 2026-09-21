@@ -71,17 +71,29 @@ export default function Dashboard() {
       }
 
       // Build DAG for all agents in the project
-      const projectExecutives = a.filter((agent: any) => agent.id !== defaultCeo?.id);
+      // Level 2: C-Suite (agents reporting directly to CEO, or fallback if no parent specified)
+      let level2Agents = a.filter((agent: any) => 
+        agent.id !== defaultCeo?.id && 
+        (!agent.parentAgentId || agent.parentAgentId === defaultCeo?.id || agent.type === "CSUITE_AGENT" || agent.type === "orchestrator")
+      );
+      
+      // Level 3: Dynamic Agents (agents reporting to a C-Suite executive)
+      let level3Agents = a.filter((agent: any) => 
+        agent.id !== defaultCeo?.id && 
+        agent.parentAgentId && 
+        agent.parentAgentId !== defaultCeo?.id &&
+        level2Agents.some((l2: any) => l2.id === agent.parentAgentId)
+      );
 
-      if (projectExecutives.length > 0) {
-        const totalExecs = projectExecutives.length;
-        const spacing = 300;
-        const startX = 250 - ((totalExecs - 1) * spacing) / 2;
+      if (level2Agents.length > 0) {
+        const totalL2 = level2Agents.length;
+        const spacingL2 = 300;
+        const startXL2 = 250 - ((totalL2 - 1) * spacingL2) / 2;
 
-        projectExecutives.forEach((exec: any, index: number) => {
-          const execXOffset = startX + (index * spacing);
+        level2Agents.forEach((exec: any, index: number) => {
+          const execXOffset = startXL2 + (index * spacingL2);
 
-          const label = (
+          const execLabel = (
             <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64 hover:border-brand-blue transition-colors">
               <div className="w-10 h-10 rounded-full bg-lavender-accent flex items-center justify-center text-brand-blue font-bold border border-lavender-accent relative shrink-0">
                 {exec.name.substring(0, 3)}
@@ -97,16 +109,59 @@ export default function Dashboard() {
           newNodes.push({
             id: exec.id,
             position: { x: execXOffset - 128, y: 150 },
-            data: { label },
+            data: { label: execLabel },
             style: { padding: 0, border: 'none', background: 'transparent' }
           });
-          newEdges.push({
-            id: `e-ceo-${exec.id}`,
-            source: 'ceo',
-            target: exec.id,
-            animated: true,
-            style: { stroke: '#a0aec0', strokeWidth: 1.5 }
-          });
+          
+          if (defaultCeo) {
+            newEdges.push({
+              id: `e-ceo-${exec.id}`,
+              source: 'ceo',
+              target: exec.id,
+              animated: true,
+              style: { stroke: '#a0aec0', strokeWidth: 1.5 }
+            });
+          }
+
+          // Process Level 3 agents under this C-Suite executive
+          const mySubAgents = level3Agents.filter(sub => sub.parentAgentId === exec.id);
+          if (mySubAgents.length > 0) {
+            const totalL3 = mySubAgents.length;
+            const spacingL3 = 260; // Slightly tighter spacing for specialists
+            const startXL3 = execXOffset - ((totalL3 - 1) * spacingL3) / 2;
+
+            mySubAgents.forEach((sub: any, subIndex: number) => {
+              const subXOffset = startXL3 + (subIndex * spacingL3);
+
+              const subLabel = (
+                <div className="flex items-center gap-3 bg-indigo-50 border border-indigo-200 p-2.5 rounded-xl text-left shadow-sm w-56 hover:border-indigo-400 transition-colors">
+                  <div className="w-8 h-8 rounded-full bg-indigo-100 flex items-center justify-center text-indigo-700 font-bold border border-indigo-200 relative shrink-0">
+                    {sub.name.substring(0, 2)}
+                    <span className="absolute bottom-0 right-0 w-2.5 h-2.5 bg-success rounded-full border-2 border-surface-white"></span>
+                  </div>
+                  <div className="overflow-hidden">
+                    <div className="text-dark-text font-bold text-xs truncate">{sub.name}</div>
+                    <div className="text-indigo-600 text-[10px] truncate">{sub.role}</div>
+                  </div>
+                </div>
+              );
+
+              newNodes.push({
+                id: sub.id,
+                position: { x: subXOffset - 112, y: 300 }, // w-56 is 224px, half is 112
+                data: { label: subLabel },
+                style: { padding: 0, border: 'none', background: 'transparent' }
+              });
+              
+              newEdges.push({
+                id: `e-${exec.id}-${sub.id}`,
+                source: exec.id,
+                target: sub.id,
+                animated: true,
+                style: { stroke: '#818cf8', strokeWidth: 1.5, strokeDasharray: '4 4' } // Dashed line for 3rd layer
+              });
+            });
+          }
         });
       }
 
