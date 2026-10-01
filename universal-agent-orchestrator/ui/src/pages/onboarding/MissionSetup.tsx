@@ -26,7 +26,9 @@ export default function MissionSetup({ onNext }: { onNext: () => void }) {
     <div className="flex flex-col items-center justify-center min-h-screen bg-background">
       <div className="max-w-xl w-full p-8 bg-card border border-border rounded-xl shadow-lg">
         <h1 className="text-2xl font-bold text-foreground mb-2 text-center">Define your Goal</h1>
-        <p className="text-muted-foreground mb-8 text-center">What is the overarching Goal for {project?.name}?</p>
+        <p className="text-muted-foreground mb-8 text-center">
+          What is the overarching Goal for <strong className="text-foreground">{project?.name && project.name.length > 50 ? project.name.substring(0, 50) + '...' : project?.name}</strong>?
+        </p>
         
         <form onSubmit={handleSubmit} className="space-y-6">
           <div>

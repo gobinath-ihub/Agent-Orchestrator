@@ -19,7 +19,7 @@ function computeSimilarity(textA: string, textB: string): number {
   const setB = getWords(textB);
   if (setA.size === 0 && setB.size === 0) return 1;
   if (setA.size === 0 || setB.size === 0) return 0;
-  
+
   let intersection = 0;
   for (const word of setA) {
     if (setB.has(word)) intersection++;
@@ -27,6 +27,7 @@ function computeSimilarity(textA: string, textB: string): number {
   const union = setA.size + setB.size - intersection;
   return intersection / union;
 }
+const activeOrchestrations = new Set<string>();
 
 export class CEOAgent {
   async planGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string): Promise<WorkflowTemplate> {
@@ -34,7 +35,12 @@ export class CEOAgent {
     const requestId = `req_${randomUUID().split('-')[0]}`;
     const orchestrationId = `orch_${randomUUID().split('-')[0]}`;
     console.log(`[CEO] Orchestrating goal ${goalId}. [REQUEST] ${requestId} [ORCHESTRATION] ${orchestrationId}`);
+    const lockKey = projectId || "default_project";
+    if (activeOrchestrations.has(lockKey)) {
+      throw new OrchestrationError("An orchestration is already in progress for this project. Please wait.", "ORCHESTRATION_LOCKED", false, requestId, orchestrationId);
+    }
 
+    activeOrchestrations.add(lockKey);
     try {
       if (!goalDescription || !goalDescription.trim()) {
         throw new OrchestrationError("Goal description cannot be empty.", "ORCHESTRATION_FAILED", false, requestId, orchestrationId);
@@ -47,7 +53,7 @@ export class CEOAgent {
         const proj = await ProjectModel.findOne({ id: projectId }).lean();
         if (proj) projectContext = proj.name;
       }
-      
+
       if (missionId) {
         const miss = await MissionModel.findOne({ id: missionId }).lean();
         if (miss) missionContext = miss.description;
@@ -82,7 +88,7 @@ export class CEOAgent {
         try {
           const cfg = JSON.parse(ceoRecord.adapterConfig);
           apiKey = cfg.apiKey;
-        } catch (e) {}
+        } catch (e) { }
       }
 
       if (!apiKey && !provider.isConfigured() && provider.name !== "mock") {
@@ -104,11 +110,16 @@ export class CEOAgent {
         createdAt: new Date()
       });
 
-      const prompt = buildCeoPrompt(projectContext, missionContext, goalDescription);
+      // Fetch existing C-Suite agents for this project
+      const existingAgents = await agentService.listAgents();
+      const existingCSuiteAgents = existingAgents.filter((a: any) => a.projectId === projectId && a.type === "CSUITE_AGENT");
+      const availableRoles = existingCSuiteAgents.map((a: any) => a.role).join(", ") || "No C-Suite agents provisioned";
+
+      const prompt = buildCeoPrompt(projectContext, missionContext, goalDescription, availableRoles);
       const plan = await provider.analyzeGoal(prompt, apiKey);
-      
+
       // 3. Persist CEO -> USER Message
-      const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nSelected C-Suite Leaders:\n${(plan.cSuiteLeaders || []).map(a => `- ${a.role} (${a.name}): ${a.reasoning}`).join('\n')}`;
+      const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nAssigned C-Suite Leaders:\n${(plan.cSuiteLeaders || []).map(a => `- ${a.role} (${a.name}): ${a.reasoning}`).join('\n')}`;
       await MessageModel.create({
         id: randomUUID(),
         projectId: projectId || null,
@@ -134,40 +145,40 @@ export class CEOAgent {
       const allTasks: any[] = [];
       const executivesList: any[] = [];
       const provisionedAgents = new Map<string, string>(); // role to ID
-      
-      const existingAgents = await agentService.listAgents();
 
       for (const leader of plan.cSuiteLeaders || []) {
         const finalRole = leader.role;
+        const normalizedRole = finalRole.toLowerCase().replace(/[^a-z0-9]/g, '-');
+        const identityKey = `proj:${projectId || 'global'}:parent:${ceoId}:role:${normalizedRole}`;
 
-        // Provision C-Suite Leader
-        let leaderId = "";
-        const existingInProject = existingAgents.find((a: any) => a.projectId === projectId && a.role === finalRole);
+        let leaderId = ceoId;
 
-        if (existingInProject) {
-          leaderId = existingInProject.id;
-        } else {
-          const newAgent = await agentService.createAgent({
-            projectId: projectId || undefined,
-            name: leader.name,
-            role: finalRole,
-            type: "CSUITE_AGENT",
-            isDefault: false,
-            adapterType: "nvidia",
-            status: "ready",
-            parentAgentId: ceoId, // C-Suite reports to CEO
-            systemInstructions: leader.systemPrompt || `You are the ${leader.role} responsible for: ${leader.reasoning}`,
-            capabilities: leader.capabilities && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "domain_strategy"]
-          });
-          leaderId = newAgent.id;
-        }
-        
+        console.log(`[AGENT] Checking existing C-Suite agent (identityKey: ${identityKey})`);
+
+        // Pass identityKey to createAgent, it handles deduplication natively!
+        const newOrExistingAgent = await agentService.createAgent({
+          identityKey,
+          projectId: projectId || undefined,
+          name: leader.name || finalRole,
+          role: finalRole,
+          type: "CSUITE_AGENT",
+          isDefault: false,
+          adapterType: "nvidia",
+          status: "ready",
+          parentAgentId: ceoId,
+          systemInstructions: `You are the ${finalRole}. Your primary responsibility is to bring your deep domain expertise to the execution of your assigned tasks. You report directly to the CEO.`,
+          capabilities: leader.capabilities && Array.isArray(leader.capabilities) && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "strategy"]
+        });
+
+        leaderId = newOrExistingAgent.id;
+        leader.name = newOrExistingAgent.name; // Use existing provisioned name if it was deduplicated
+
         provisionedAgents.set(finalRole, leaderId);
-        
+
         executivesList.push({
           name: leader.name,
           role: finalRole,
-          capabilities: leader.capabilities && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "domain_strategy"],
+          capabilities: leader.capabilities && Array.isArray(leader.capabilities) && leader.capabilities.length > 0 ? leader.capabilities : ["leadership", "strategy"],
           reason: leader.reasoning,
           id: leaderId
         });
@@ -176,102 +187,107 @@ export class CEOAgent {
       // Fetch existing tasks to prevent duplication and overlapping
       const existingTasks = await TaskModel.find({ goalId }).lean();
       const mutableExistingTasks = Array.isArray(existingTasks) ? [...existingTasks] : [];
-      
+
       // Process tasks for C-Suite leaders
       for (const leader of plan.cSuiteLeaders || []) {
         const agentId = provisionedAgents.get(leader.role) || ceoId;
-        
+
         for (const task of leader.tasks || []) {
           // Check for exact existing ID or semantic overlap
           const proposedSig = `${task.title} ${task.description || ""}`;
-          
+
           let matchedExistingTask = null;
-          
+
           for (const existing of mutableExistingTasks) {
             // First check if assigned agent matches (to scope the similarity check)
             if (existing.assigneeAgentId !== agentId) continue;
-            
+
             const existingSig = `${existing.title} ${existing.description || ""}`;
             const similarity = computeSimilarity(proposedSig, existingSig);
-            
+
             // Threshold for semantic overlap
             if (similarity > 0.6) {
               matchedExistingTask = existing;
               break;
             }
           }
-          
+
           let finalTaskId = "";
-          
+
           if (matchedExistingTask) {
-             console.log(`[VALIDATION] Reusing existing task '${matchedExistingTask.title}' instead of creating duplicate '${task.title}'`);
-             finalTaskId = matchedExistingTask.id;
-             
-             // Update dependencies if needed (merge them)
-             const existingDeps = JSON.parse(matchedExistingTask.dependencies || "[]");
-             const newDeps = [...new Set([...existingDeps, ...(task.dependencies || [])])];
-             
-             await TaskModel.updateOne(
-               { id: finalTaskId },
-               { $set: { dependencies: JSON.stringify(newDeps), updatedAt: new Date() } }
-             );
-               
-             allTasks.push({
-               ...task, // use the new generated metadata
-               id: finalTaskId,
-               assignedAgent: leader.role,
-               assigneeAgentId: agentId,
-               priority: leader.priority || "required",
-               expectedOutput: "Complete the defined objective.",
-               status: matchedExistingTask.status // Preserve existing status
-             });
-             
+            console.log(`[VALIDATION] Reusing existing task '${matchedExistingTask.title}' instead of creating duplicate '${task.title}'`);
+            finalTaskId = matchedExistingTask.id;
+
+            // Update dependencies if needed (merge them)
+            const existingDeps = JSON.parse(matchedExistingTask.dependencies || "[]");
+            const newDeps = [...new Set([...existingDeps, ...(task.dependencies || [])])];
+
+            await TaskModel.updateOne(
+              { id: finalTaskId },
+              { $set: { dependencies: JSON.stringify(newDeps), type: task.type || "PROJECT_TASK", updatedAt: new Date() } }
+            );
+
+            allTasks.push({
+              ...task, // use the new generated metadata
+              id: finalTaskId,
+              assignedAgent: leader.role,
+              assigneeAgentId: agentId,
+              priority: leader.priority || "required",
+              expectedOutput: "Complete the defined objective.",
+              status: matchedExistingTask.status // Preserve existing status
+            });
+
           } else {
-             finalTaskId = randomUUID();
-             
-             await TaskModel.create({
-               id: finalTaskId,
-               projectId: projectId || null,
-               goalId: goalId,
-               title: task.title,
-               description: task.description || "",
-               assigneeAgentId: agentId,
-               dependencies: JSON.stringify(task.dependencies || []),
-               requiredCapabilities: JSON.stringify(leader.capabilities || []),
-               status: 'pending',
-               createdAt: new Date(),
-               updatedAt: new Date()
-             });
-             
-             allTasks.push({
-               ...task,
-               id: finalTaskId,
-               assignedAgent: leader.role,
-               assigneeAgentId: agentId,
-               priority: leader.priority || "required",
-               expectedOutput: "Complete the defined objective."
-             });
-             
-             // Add to mutableExistingTasks to prevent duplicates *within* the same generation run
-             mutableExistingTasks.push({
-               id: finalTaskId,
-               projectId: projectId || null,
-               goalId: goalId,
-               workflowId: null,
-               parentId: null,
-               title: task.title,
-               description: task.description || "",
-               status: "pending",
-               assigneeAgentId: agentId,
-               requiredCapabilities: JSON.stringify(leader.capabilities || []),
-               dependencies: JSON.stringify(task.dependencies || []),
-               createdAt: new Date(),
-               updatedAt: new Date(),
-               startedAt: null,
-               completedAt: null
-             });
+            finalTaskId = randomUUID();
+
+            const normalizedTitle = task.title.toLowerCase().replace(/[^a-z0-9]/g, '-');
+            const taskIdentityKey = `proj:${projectId || 'global'}:agent:${agentId}:type:${task.type || 'PROJECT_TASK'}:title:${normalizedTitle}`;
+
+            await TaskModel.create({
+              id: finalTaskId,
+              identityKey: taskIdentityKey,
+              projectId: projectId || null,
+              goalId: goalId,
+              title: task.title,
+              description: task.description || "",
+              type: task.type || "PROJECT_TASK",
+              assigneeAgentId: agentId,
+              dependencies: JSON.stringify(task.dependencies || []),
+              requiredCapabilities: JSON.stringify(leader.capabilities || []),
+              status: 'pending',
+              createdAt: new Date(),
+              updatedAt: new Date()
+            });
+
+            allTasks.push({
+              ...task,
+              id: finalTaskId,
+              assignedAgent: leader.role,
+              assigneeAgentId: agentId,
+              priority: leader.priority || "required",
+              expectedOutput: "Complete the defined objective."
+            });
+
+            // Add to mutableExistingTasks to prevent duplicates *within* the same generation run
+            mutableExistingTasks.push({
+              id: finalTaskId,
+              projectId: projectId || null,
+              goalId: goalId,
+              workflowId: null,
+              parentId: null,
+              title: task.title,
+              description: task.description || "",
+              status: "pending",
+              assigneeAgentId: agentId,
+              requiredCapabilities: JSON.stringify(leader.capabilities || []),
+              dependencies: JSON.stringify(task.dependencies || []),
+              createdAt: new Date(),
+              updatedAt: new Date(),
+              startedAt: null,
+              completedAt: null
+            });
           }
-          
+
           // Register capabilities if any
           for (const capName of (leader.capabilities || [])) {
             const existing = await capabilityRegistry.getCapability(capName);
@@ -304,18 +320,20 @@ export class CEOAgent {
         if (!err.requestId) err.requestId = requestId;
         if (!err.orchestrationId) err.orchestrationId = orchestrationId;
       }
-      
+
       console.error(`[ORCHESTRATION] Failed. [REQUEST] ${requestId} [ORCHESTRATION] ${orchestrationId}`, err.message);
-      
+
       await eventEngine.publish({
         type: "ORCHESTRATION_FAILED",
         payload: { goalId, error: err.message || "Unknown orchestration error" }
       });
-      
+
       if (!(err instanceof OrchestrationError)) {
         throw new OrchestrationError(err.message || "Unknown orchestration error", "INTERNAL_SERVER_ERROR", false, requestId, orchestrationId);
       }
       throw err;
+    } finally {
+      activeOrchestrations.delete(projectId || "default_project");
     }
   }
 }

@@ -16,10 +16,14 @@ const agentSchema = new Schema({
   adapterType: { type: String, required: true },
   adapterConfig: { type: String, required: true, default: "{}" }, // JSON string
   systemInstructions: { type: String },
+  orchestrationId: { type: String },
+  parentAgentId: { type: String },
+  responsibility: { type: String },
   budgetMonthlyCents: { type: Number, required: true, default: 0 },
   spentMonthlyCents: { type: Number, required: true, default: 0 },
   permissions: { type: String, required: true, default: "{}" }, // JSON string
   metadata: { type: String }, // JSON string
+  identityKey: { type: String, sparse: true, unique: true },
   createdAt: { type: Date, required: true },
   updatedAt: { type: Date, required: true }
 });
@@ -94,13 +98,16 @@ const taskSchema = new Schema({
   projectId: { type: String },
   goalId: { type: String, required: true },
   workflowId: { type: String },
-  parentId: { type: String },
+  parentTaskId: { type: String },
   title: { type: String, required: true },
   description: { type: String },
+  type: { type: String, required: true, default: "PROJECT_TASK" },
   status: { type: String, required: true, default: "pending" },
   assigneeAgentId: { type: String },
+  orchestrationId: { type: String },
   requiredCapabilities: { type: String, required: true, default: "[]" }, // JSON string array
   dependencies: { type: String, required: true, default: "[]" }, // JSON string array
+  identityKey: { type: String, sparse: true, unique: true },
   createdAt: { type: Date, required: true },
   updatedAt: { type: Date, required: true },
   startedAt: { type: Date },
@@ -109,7 +116,7 @@ const taskSchema = new Schema({
 taskSchema.index({ goalId: 1 });
 taskSchema.index({ status: 1 });
 taskSchema.index({ assigneeAgentId: 1 });
-taskSchema.index({ parentId: 1 });
+taskSchema.index({ parentTaskId: 1 });
 
 export const TaskModel = mongoose.models.Task || mongoose.model('Task', taskSchema);
 

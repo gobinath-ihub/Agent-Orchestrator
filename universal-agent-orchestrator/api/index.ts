@@ -85,7 +85,7 @@ export class OrchestrationAPI {
     const goalId = existingGoalId || randomUUID();
     
     const existingRun = await OrchestrationRunModel.findOne({ goalId }).lean();
-    if (existingRun && ['pending', 'running', 'retrying'].includes(existingRun.status)) {
+    if (existingRun && ['INITIALIZED', 'pending', 'running', 'retrying'].includes(existingRun.status)) {
        return { runId: existingRun.id, goalId, status: existingRun.status };
     }
     
@@ -105,13 +105,13 @@ export class OrchestrationAPI {
       id: runId,
       goalId,
       projectId: projectId || null,
-      status: 'pending',
+      status: 'INITIALIZED',
       attempt: 0,
       createdAt: new Date(),
       updatedAt: new Date()
     });
 
-    return { runId, goalId, status: 'pending' };
+    return { runId, goalId, status: 'INITIALIZED' };
   }
   
   async getOrchestrationRun(runId: string) {
@@ -120,6 +120,7 @@ export class OrchestrationAPI {
 
   async executePlan(workflowTemplate: WorkflowTemplate) {
     const workflow = await workflowEngine.startWorkflow(workflowTemplate);
+
     return workflow;
   }
 

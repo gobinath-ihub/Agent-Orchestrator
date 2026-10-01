@@ -61,7 +61,7 @@ export class WorkflowEngine {
       await eventEngine.publish({ type: "TASK_CREATED", payload: { taskId: createdTask.id, title: createdTask.title } });
       console.log(`Task ${createdTask.id} created with status ${createdTask.status}`);
 
-      if (t.assigneeAgentId && createdTask.status === "pending") {
+      if (t.assigneeAgentId) {
         await taskEngine.assignTask(createdTask.id, t.assigneeAgentId);
         await eventEngine.publish({
           type: "TASK_ASSIGNED" as any,

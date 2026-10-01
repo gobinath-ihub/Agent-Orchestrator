@@ -22,9 +22,23 @@ export class ExecutionEngine {
       const agent = await agentService.getAgent(agentId);
 
       if (agent) {
-        console.log(`[ExecutionEngine] Task assigned to agent (${agent.role}). Executing...`);
+        console.log(`[ExecutionEngine] Task assigned to agent (${agent.role}, type: ${agent.type}).`);
+        
+        try {
+          const task = await require('../../storage/schema').TaskModel.findOne({ id: taskId }).lean();
+          if (!task) return;
+
+          if (task.type === "ORCHESTRATION_TASK") {
+            console.log(`[ExecutionEngine] Task ${taskId} is an ORCHESTRATION_TASK. Will be handled by runner.`);
+            return;
+          } else {
+            console.log(`[ExecutionEngine] Task ${taskId} is a PROJECT_TASK. Remaining PENDING.`);
+            return;
+          }
+        } catch (err) {
+          console.error(`[ExecutionEngine] Failed to process TASK_ASSIGNED:`, err);
+        }
       }
-      await this.executeTask(taskId, agentId);
     });
 
     eventEngine.on("TASK_DIRECT_EXECUTION", async (event) => {

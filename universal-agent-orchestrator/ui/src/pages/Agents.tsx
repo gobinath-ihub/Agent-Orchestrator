@@ -194,7 +194,7 @@ export default function Agents() {
                           onChange={e => setEditForm({ ...editForm, adapterType: e.target.value })}
                           className="w-full bg-background border border-border rounded-lg px-3 py-2 outline-none focus:ring-2 focus:ring-primary/20 focus:border-primary text-sm"
                         >
-                          <option value="nvidia">NVIDIA (Llama 3.1 405b)</option>
+                          <option value="nvidia">NVIDIA Nemotron</option>
                           <option value="claude">Anthropic Claude</option>
                           <option value="openai">OpenAI</option>
                         </select>

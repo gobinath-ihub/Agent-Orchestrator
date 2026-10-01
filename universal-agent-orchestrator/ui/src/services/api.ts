@@ -12,6 +12,12 @@ export const apiClient = {
   planGoal: (description: string, projectId?: string, missionId?: string, existingGoalId?: string) => 
     axios.post(`${API_BASE}/plan`, { description, projectId, missionId, existingGoalId }).then(res => res.data),
     
+  orchestrateGoal: (description: string, projectId?: string, missionId?: string, existingGoalId?: string) => 
+    axios.post(`${API_BASE}/goals`, { description, projectId, missionId, existingGoalId }).then(res => res.data),
+    
+  getOrchestrationRun: (runId: string) => 
+    axios.get(`${API_BASE}/orchestrate/${runId}`).then(res => res.data),
+    
   executePlan: (plan: any) => 
     axios.post(`${API_BASE}/execute`, { plan }).then(res => res.data),
 

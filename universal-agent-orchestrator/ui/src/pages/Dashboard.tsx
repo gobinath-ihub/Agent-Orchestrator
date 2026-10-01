@@ -74,24 +74,35 @@ export default function Dashboard() {
       // Level 2: C-Suite (agents reporting directly to CEO, or fallback if no parent specified)
       let level2Agents = a.filter((agent: any) => 
         agent.id !== defaultCeo?.id && 
-        (!agent.parentAgentId || agent.parentAgentId === defaultCeo?.id || agent.type === "CSUITE_AGENT" || agent.type === "orchestrator")
+        (!agent.reportsTo || agent.reportsTo === defaultCeo?.id || agent.type === "CSUITE_AGENT" || agent.type === "orchestrator")
       );
       
       // Level 3: Dynamic Agents (agents reporting to a C-Suite executive)
       let level3Agents = a.filter((agent: any) => 
         agent.id !== defaultCeo?.id && 
-        agent.parentAgentId && 
-        agent.parentAgentId !== defaultCeo?.id &&
-        level2Agents.some((l2: any) => l2.id === agent.parentAgentId)
+        agent.reportsTo && 
+        agent.reportsTo !== defaultCeo?.id &&
+        level2Agents.some((l2: any) => l2.id === agent.reportsTo)
       );
 
       if (level2Agents.length > 0) {
-        const totalL2 = level2Agents.length;
-        const spacingL2 = 300;
-        const startXL2 = 250 - ((totalL2 - 1) * spacingL2) / 2;
+        const spacingL3 = 260; // Spacing between specialists
+        const subtreeMargin = 40; // Margin between different C-Suite subtrees
+        
+        // Calculate the required width for each C-Suite subtree
+        const subtreeWidths = level2Agents.map((exec: any) => {
+          const mySubAgents = level3Agents.filter((sub: any) => sub.reportsTo === exec.id);
+          const numSpecialists = mySubAgents.length;
+          // Subtree width is either the width of the specialists or a minimum of 300px for the exec alone
+          return Math.max(300, numSpecialists * spacingL3 + subtreeMargin);
+        });
+
+        const totalL2Width = subtreeWidths.reduce((sum: number, width: number) => sum + width, 0);
+        let currentX = 250 - (totalL2Width / 2);
 
         level2Agents.forEach((exec: any, index: number) => {
-          const execXOffset = startXL2 + (index * spacingL2);
+          const subtreeWidth = subtreeWidths[index];
+          const execXOffset = currentX + (subtreeWidth / 2);
 
           const execLabel = (
             <div className="flex items-center gap-3 bg-surface-white border border-border-subtle p-3 rounded-2xl text-left shadow-sm w-64 hover:border-brand-blue transition-colors">
@@ -124,10 +135,9 @@ export default function Dashboard() {
           }
 
           // Process Level 3 agents under this C-Suite executive
-          const mySubAgents = level3Agents.filter(sub => sub.parentAgentId === exec.id);
+          const mySubAgents = level3Agents.filter((sub: any) => sub.reportsTo === exec.id);
           if (mySubAgents.length > 0) {
             const totalL3 = mySubAgents.length;
-            const spacingL3 = 260; // Slightly tighter spacing for specialists
             const startXL3 = execXOffset - ((totalL3 - 1) * spacingL3) / 2;
 
             mySubAgents.forEach((sub: any, subIndex: number) => {
@@ -162,6 +172,8 @@ export default function Dashboard() {
               });
             });
           }
+          
+          currentX += subtreeWidth;
         });
       }
 
@@ -211,12 +223,19 @@ export default function Dashboard() {
       }
       setGoalInput('');
       await loadData();
+      setIsOrchestrating(false);
     } catch (err: any) {
       console.error(err);
       const errData = err.response?.data?.error;
       const backendMessage = errData?.message || errData || err.message || "Unknown error occurred";
+      const errorCode = errData?.code;
+      
+      if (errorCode === "ORCHESTRATION_LOCKED" || backendMessage.includes("already in progress")) {
+        // Just let the spinner keep going for the first request
+        return;
+      }
+      
       alert("Failed to assign task: " + backendMessage);
-    } finally {
       setIsOrchestrating(false);
     }
   };

@@ -13,6 +13,10 @@ export interface CreateAgentOptions {
   adapterConfig?: Record<string, unknown>;
   systemInstructions?: string;
   capabilities?: string[];
+  orchestrationId?: string;
+  parentAgentId?: string;
+  responsibility?: string;
+  identityKey?: string;
 }
 
 export interface UpdateAgentOptions {
@@ -44,11 +48,22 @@ export class AgentService {
       }
     }
 
+    if (data.identityKey) {
+      const existing = await AgentModel.findOne({ identityKey: data.identityKey }).lean();
+      if (existing) {
+         console.log(`[AGENT] Existing agent found - reusing (identityKey: ${data.identityKey})`);
+         return existing;
+      }
+    }
+
     const id = randomUUID();
     const now = new Date();
 
+    console.log(`[AGENT] Creating new agent: ${data.name} / ${data.role}`);
+
     const newAgent = await AgentModel.create({
       id,
+      identityKey: data.identityKey,
       projectId: data.projectId || null,
       name: data.name,
       role: data.role || "general",
@@ -60,6 +75,9 @@ export class AgentService {
       adapterConfig: JSON.stringify(data.adapterConfig || {}),
       systemInstructions: data.systemInstructions || null,
       capabilities: JSON.stringify(data.capabilities || []),
+      orchestrationId: data.orchestrationId || null,
+      parentAgentId: data.parentAgentId || null,
+      responsibility: data.responsibility || null,
       createdAt: now,
       updatedAt: now,
     });

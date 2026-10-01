@@ -28,6 +28,7 @@ export interface Task {
   title: string;
   goalId: string;
   description: string;
+  type?: string; // "PROJECT_TASK" | "ORCHESTRATION_TASK"
   requiredCapabilities: string[];
   status: "pending" | "ready" | "in_progress" | "completed" | "failed" | "blocked";
   dependencies: string[]; // Task IDs that must be completed first

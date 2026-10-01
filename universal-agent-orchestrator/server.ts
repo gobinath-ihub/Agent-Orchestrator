@@ -21,7 +21,7 @@ initDb();
 console.log("Database initialized.");
 
 import { heartbeatRunner } from './core/orchestrator/runner';
-// heartbeatRunner.start(); // Disabled: was causing 429 rate limit spam from legacy pending runs
+heartbeatRunner.start();
 
 async function migrateExistingProjects() {
   try {
@@ -192,9 +192,9 @@ app.post('/api/execute', async (req, res) => {
 
 app.post('/api/goals', async (req, res) => {
   try {
-    const { description } = req.body;
+    const { description, projectId, missionId, existingGoalId } = req.body;
     if (!description) return res.status(400).json({ error: "description is required" });
-    const runResult = await api.orchestrateGoal(description);
+    const runResult = await api.orchestrateGoal(description, projectId, missionId, existingGoalId);
     res.json(runResult);
   } catch (error: any) {
     res.status(500).json({ error: error.message });

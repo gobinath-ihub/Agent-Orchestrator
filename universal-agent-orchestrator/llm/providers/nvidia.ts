@@ -1,4 +1,4 @@
-import { LLMPlanOutput, LLMProvider } from "./interface";
+import { LLMPlanOutput, LLMSubPlanOutput, LLMProvider } from "./interface";
 import { randomUUID } from "crypto";
 import { OrchestrationError } from "../../core/orchestrator/errors";
 
@@ -21,12 +21,12 @@ export class NVIDIAProvider implements LLMProvider {
     }
     const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
 
-    const model = process.env.NVIDIA_MODEL || "meta/llama-3.1-70b-instruct";
+    const model = process.env.NVIDIA_MODEL || "nvidia/llama-3.1-nemotron-70b-instruct";
     if (!model.trim()) {
       throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
     }
 
-    const REQUEST_TIMEOUT_MS = 180000; // 3 minutes per single request
+    const REQUEST_TIMEOUT_MS = 600000; // 10 minutes per single request for massive models
 
     const controller = new AbortController();
     const reqTimeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
@@ -118,6 +118,103 @@ export class NVIDIAProvider implements LLMProvider {
     }
   }
 
+  async analyzeSubTasks(prompt: string, apiKeyOverride?: string): Promise<LLMSubPlanOutput> {
+    const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
+    if (!apiKey) {
+      throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
+    }
+    const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
+
+    const model = process.env.NVIDIA_MODEL || "nvidia/llama-3.1-nemotron-70b-instruct";
+    if (!model.trim()) {
+      throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
+    }
+
+    const REQUEST_TIMEOUT_MS = 600000; 
+
+    const controller = new AbortController();
+    const reqTimeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+
+    let response;
+    try {
+      console.log(`[LLM] Provider: NVIDIA | Initiating SubTask request to ${model}`);
+      response = await fetch(`${baseUrl}/chat/completions`, {
+        method: "POST",
+        headers: {
+          "Authorization": `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+        },
+        body: JSON.stringify({
+          model: model,
+          messages: [{ role: "user", content: prompt }],
+          temperature: 0.2,
+          top_p: 0.7,
+          max_tokens: 4096,
+          stream: false,
+          response_format: { type: "json_object" }
+        }),
+        signal: controller.signal
+      });
+
+      clearTimeout(reqTimeout);
+
+      if (!response.ok) {
+        const status = response.status;
+        if ([400, 401, 403, 404, 422].includes(status)) {
+          if (status === 401 || status === 403) {
+            throw new OrchestrationError("The AI service configuration is invalid. Check API keys.", "LLM_AUTHENTICATION_ERROR", false);
+          }
+          const errText = await response.text();
+          throw new OrchestrationError(`AI Service rejected request: ${status} - ${errText}`, "ORCHESTRATION_FAILED", false);
+        }
+        if (status === 429) {
+          throw new OrchestrationError("Too many AI requests were made. Please wait and try again.", "LLM_RATE_LIMITED", true);
+        }
+        throw new OrchestrationError("The AI service is temporarily unavailable. Please try again.", "LLM_PROVIDER_UNAVAILABLE", true);
+      }
+    } catch (e: any) {
+      clearTimeout(reqTimeout);
+      if (e instanceof OrchestrationError) throw e;
+      if (e.name === 'AbortError') {
+        throw new OrchestrationError("The AI request timed out.", "LLM_TIMEOUT", true);
+      }
+      throw new OrchestrationError("Network error contacting AI service.", "LLM_PROVIDER_UNAVAILABLE", true);
+    }
+
+    const data = await response.json();
+    const content = data.choices?.[0]?.message?.content || "";
+
+    try {
+      const startIndex = content.indexOf('{');
+      const endIndex = content.lastIndexOf('}');
+      if (startIndex === -1 || endIndex === -1) {
+        throw new OrchestrationError("The AI service returned an unparseable response.", "LLM_INVALID_RESPONSE", true);
+      }
+      const jsonStr = content.substring(startIndex, endIndex + 1);
+      const parsed = JSON.parse(jsonStr) as LLMSubPlanOutput;
+
+      if (!parsed.analysis || !parsed.dynamicAgents || !Array.isArray(parsed.dynamicAgents)) {
+        throw new OrchestrationError("The AI service returned an incomplete workforce plan.", "LLM_INVALID_RESPONSE", true);
+      }
+
+      parsed.dynamicAgents.forEach(agent => {
+        if (!agent.tasks || !Array.isArray(agent.tasks)) {
+          agent.tasks = [];
+        }
+        agent.tasks.forEach(t => {
+          if (!(t as any).id) (t as any).id = randomUUID();
+          if (!t.dependencies) t.dependencies = [];
+        });
+      });
+
+      return parsed;
+    } catch (e: any) {
+      if (e instanceof OrchestrationError) throw e;
+      console.error("Failed to parse NVIDIA LLM output", e, content);
+      throw new OrchestrationError("The AI service returned malformed data.", "LLM_INVALID_RESPONSE", true);
+    }
+  }
+
   async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string): Promise<string> {
     const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
     if (!apiKey) {
@@ -125,7 +222,7 @@ export class NVIDIAProvider implements LLMProvider {
     }
     const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
 
-    const model = process.env.NVIDIA_MODEL || "meta/llama-3.1-70b-instruct";
+    const model = process.env.NVIDIA_MODEL || "nvidia/llama-3.1-nemotron-70b-instruct";
     if (!model.trim()) {
       throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
     }
