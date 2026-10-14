@@ -262,6 +262,16 @@ app.put('/api/agents/:id', async (req, res) => {
   }
 });
 
+app.delete('/api/agents/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const result = await api.deleteAgent(id);
+    res.json(result);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 app.get('/api/messages', async (req, res) => {
   try {
     const { agentId, taskId } = req.query;

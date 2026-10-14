@@ -5,8 +5,54 @@ import { capabilityRegistry } from "../../registry/capabilities";
 import { GoalModel, ProjectModel, MissionModel, AgentModel, MessageModel, TaskModel } from "../../storage/schema";
 import { llmFactory } from "../../llm";
 import { agentService } from "../../registry/agents";
-import { OrchestrationError } from "./errors";
-import { buildCeoPrompt } from "./prompts/ceo";
+import { buildCeoPrompt, detectRequestedRole } from "./prompts/ceo";
+
+function getStandardCapabilitiesForRole(role: string): string[] {
+  const upper = role.toUpperCase();
+  if (upper === 'CMO' || upper.includes('MARKETING')) {
+    return [
+      "Market Research & Customer Segmentation",
+      "Brand Strategy & Positioning",
+      "Growth Marketing & Campaign Orchestration",
+      "Customer Acquisition & Funnel Optimization",
+      "Omnichannel Content & Communications"
+    ];
+  }
+  if (upper === 'CFO' || upper.includes('FINANCE')) {
+    return [
+      "Financial Modeling & Forecasting",
+      "Capital Allocation & ROI Analysis",
+      "Budget Planning & Cost Control",
+      "Cash Flow Management",
+      "Financial Risk Assessment"
+    ];
+  }
+  if (upper === 'CRO' || upper.includes('REVENUE')) {
+    return [
+      "Sales Pipeline Architecture",
+      "Go-To-Market Strategy",
+      "Pricing & Packaging Optimization",
+      "Revenue Operations & Forecasting",
+      "Enterprise Deal Negotiation"
+    ];
+  }
+  if (upper === 'CLO' || upper.includes('LEGAL')) {
+    return [
+      "Corporate Governance & Compliance",
+      "Contract Drafting & Negotiation",
+      "Intellectual Property Strategy",
+      "Regulatory Risk Management",
+      "Data Privacy & Terms of Service"
+    ];
+  }
+  return [
+    "Domain Strategy & Governance",
+    "Operational Excellence",
+    "Cross-functional Leadership",
+    "Performance Optimization",
+    "Resource Planning"
+  ];
+}
 
 function getWords(text: string): Set<string> {
   const normalized = (text || "").toLowerCase().replace(/[^\w\s]/g, "");
@@ -83,7 +129,14 @@ export class CEOAgent {
 
       const provider = llmFactory.getProvider("nvidia");
       let apiKey;
-      const ceoRecord = await AgentModel.findOne({ isDefault: true }).lean();
+      let ceoRecord = null;
+      if (projectId) {
+        ceoRecord = await AgentModel.findOne({ projectId, isDefault: true }).lean()
+          || await AgentModel.findOne({ projectId, role: 'Chief Executive Officer' }).lean();
+      }
+      if (!ceoRecord) {
+        ceoRecord = await AgentModel.findOne({ isDefault: true }).lean();
+      }
       if (ceoRecord && ceoRecord.adapterConfig) {
         try {
           const cfg = JSON.parse(ceoRecord.adapterConfig);
@@ -117,6 +170,37 @@ export class CEOAgent {
 
       const prompt = buildCeoPrompt(projectContext, missionContext, goalDescription, availableRoles);
       const plan = await provider.analyzeGoal(prompt, apiKey);
+
+      const req = detectRequestedRole(goalDescription);
+      if (req.isAgentCreation) {
+        const hasRequestedRole = (plan.cSuiteLeaders || []).some(
+          (l: any) => l.role.toLowerCase() === req.role.toLowerCase() || l.name.toLowerCase().includes(req.role.toLowerCase())
+        );
+        if (!hasRequestedRole) {
+          console.log(`[CEO] Synthesizing requested agent '${req.role}' into plan as it was omitted by LLM`);
+          plan.cSuiteLeaders = plan.cSuiteLeaders || [];
+          plan.cSuiteLeaders.unshift({
+            role: req.role,
+            name: req.fullName,
+            reasoning: `Directly created and onboarded per user directive: "${goalDescription}"`,
+            capabilities: getStandardCapabilitiesForRole(req.role),
+            tasks: [
+              {
+                title: `Establish ${req.fullName} Strategy and Roadmap`,
+                description: `Define initial objectives, functional strategy, and operating model for the ${req.fullName} domain.`,
+                type: "PROJECT_TASK",
+                dependencies: []
+              },
+              {
+                title: `Orchestrate ${req.role} Specialist Team`,
+                description: `Identify domain sub-specialists and coordinate sub-agents required under ${req.role}.`,
+                type: "ORCHESTRATION_TASK",
+                dependencies: []
+              }
+            ]
+          });
+        }
+      }
 
       // 3. Persist CEO -> USER Message
       const ceoAnalysisText = `I've analyzed the request against the project mission.\n\nAnalysis: ${plan.analysis?.summary || "Complete"}\n\nAssigned C-Suite Leaders:\n${(plan.cSuiteLeaders || []).map(a => `- ${a.role} (${a.name}): ${a.reasoning}`).join('\n')}`;

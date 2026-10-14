@@ -32,6 +32,7 @@ export const apiClient = {
   
   getAgents: (projectId?: string) => axios.get(`${API_BASE}/agents`, { params: { projectId } }).then(res => res.data),
   updateAgent: (id: string, data: any) => axios.put(`${API_BASE}/agents/${id}`, data).then(res => res.data),
+  deleteAgent: (id: string) => axios.delete(`${API_BASE}/agents/${id}`).then(res => res.data),
   
   getEvents: (projectId?: string) => axios.get(`${API_BASE}/events`, { params: { projectId } }).then(res => res.data),
   

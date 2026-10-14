@@ -44,17 +44,22 @@ export class HeartbeatRunner {
         const goalRecord = await GoalModel.findOne({ id: run.goalId }).lean();
         if (!goalRecord) throw new Error("Goal not found");
 
-        // STATE 1: CEO_ANALYZING
-        await this.updateStatus(run.id, 'CEO_ANALYZING');
-        console.log(`[CEO] Analyzing project`);
-        const workflowTemplate = await ceoAgent.planGoal(goalRecord.description, run.projectId || undefined, undefined, run.goalId);
-        console.log(`[CEO] C-Suite selection completed`);
+        const existingCSuites = await AgentModel.find({ projectId: run.projectId, type: 'CSUITE_AGENT' }).lean();
+        const existingOrchTasks = await TaskModel.find({ goalId: run.goalId, type: 'ORCHESTRATION_TASK' }).lean();
 
-        // STATE 2: CSUITE_CREATING & CSUITE_TASKS_CREATING
-        await this.updateStatus(run.id, 'CSUITE_TASKS_CREATING');
-        console.log(`[CSUITE] C-Suite agents created`); // Handled internally by CEOAgent
-        await workflowEngine.startWorkflow(workflowTemplate);
-        console.log(`[TASK] C-Suite tasks created`);
+        if (existingCSuites.length === 0 || existingOrchTasks.length === 0) {
+          // STATE 1: CEO_ANALYZING
+          await this.updateStatus(run.id, 'CEO_ANALYZING');
+          console.log(`[CEO] Analyzing project`);
+          const workflowTemplate = await ceoAgent.planGoal(goalRecord.description, run.projectId || undefined, undefined, run.goalId);
+          console.log(`[CEO] C-Suite selection completed`);
+
+          // STATE 2: CSUITE_CREATING & CSUITE_TASKS_CREATING
+          await this.updateStatus(run.id, 'CSUITE_TASKS_CREATING');
+          console.log(`[CSUITE] C-Suite agents created`); // Handled internally by CEOAgent
+          await workflowEngine.startWorkflow(workflowTemplate);
+          console.log(`[TASK] C-Suite tasks created`);
+        }
 
         // STATE 3: SUBAGENT_ORCHESTRATION
         await this.updateStatus(run.id, 'SUBAGENT_ORCHESTRATION');

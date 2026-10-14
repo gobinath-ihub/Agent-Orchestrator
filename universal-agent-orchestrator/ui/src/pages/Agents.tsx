@@ -9,6 +9,9 @@ export default function Agents() {
   const [activeTab, setActiveTab] = useState<'configuration' | 'instructions' | 'skills'>('configuration');
   const [editForm, setEditForm] = useState({ systemInstructions: '', adapterType: '', apiKey: '' });
   const [saving, setSaving] = useState(false);
+  const [deleting, setDeleting] = useState(false);
+
+  const isEditingCEO = editingAgent ? (editingAgent.isDefault || (editingAgent.name === 'CEO' && editingAgent.role === 'Chief Executive Officer')) : false;
 
   const load = async () => {
     if (project?.id) {
@@ -59,6 +62,31 @@ export default function Agents() {
       alert("Failed to update agent: " + err.message);
     } finally {
       setSaving(false);
+    }
+  };
+
+  const handleDelete = async () => {
+    if (!editingAgent) return;
+    if (isEditingCEO) {
+      alert("Cannot delete the default Master Orchestrator (CEO).");
+      return;
+    }
+
+    const confirmMsg = editingAgent.type === 'CSUITE_AGENT'
+      ? `Are you sure you want to delete ${editingAgent.name} (${editingAgent.role})? This will also remove subordinate specialist agents and associated tasks.`
+      : `Are you sure you want to delete ${editingAgent.name} (${editingAgent.role})?`;
+
+    if (!window.confirm(confirmMsg)) return;
+
+    setDeleting(true);
+    try {
+      await apiClient.deleteAgent(editingAgent.id);
+      setEditingAgent(null);
+      await load();
+    } catch (err: any) {
+      alert("Failed to delete agent: " + (err.response?.data?.error || err.message));
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -137,9 +165,19 @@ export default function Agents() {
                   <p className="text-xs text-muted-foreground">{editingAgent.role}</p>
                 </div>
               </div>
-              <div className="flex gap-2">
+              <div className="flex items-center gap-2">
+                {!isEditingCEO && (
+                  <button
+                    type="button"
+                    onClick={handleDelete}
+                    disabled={deleting || saving}
+                    className="px-3.5 py-2 bg-red-500/10 text-red-500 border border-red-500/30 hover:bg-red-500 hover:text-white rounded-lg font-medium text-sm transition-colors disabled:opacity-50"
+                  >
+                    {deleting ? 'Deleting...' : 'Delete Agent'}
+                  </button>
+                )}
                 <button type="button" onClick={() => setEditingAgent(null)} className="px-4 py-2 bg-muted text-muted-foreground rounded-lg hover:bg-muted/80 font-medium text-sm transition-colors">Close</button>
-                <button type="button" onClick={handleSave} disabled={saving} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 font-medium text-sm disabled:opacity-50 transition-opacity">
+                <button type="button" onClick={handleSave} disabled={saving || deleting} className="px-4 py-2 bg-primary text-primary-foreground rounded-lg hover:opacity-90 font-medium text-sm disabled:opacity-50 transition-opacity">
                   {saving ? 'Saving...' : 'Save'}
                 </button>
               </div>
@@ -220,6 +258,30 @@ export default function Agents() {
                       </div>
                     </div>
                   </div>
+
+                  {!isEditingCEO && (
+                    <>
+                      <hr className="border-border" />
+                      <div className="p-5 border border-red-500/30 bg-red-500/5 rounded-xl space-y-3">
+                        <div className="flex items-center justify-between">
+                          <div>
+                            <h4 className="text-sm font-semibold text-red-500">Danger Zone</h4>
+                            <p className="text-xs text-muted-foreground mt-0.5">
+                              Permanently delete this agent and clean up their associated tasks and sub-agent hierarchy.
+                            </p>
+                          </div>
+                          <button
+                            type="button"
+                            onClick={handleDelete}
+                            disabled={deleting || saving}
+                            className="px-4 py-2 bg-red-600 text-white rounded-lg hover:bg-red-700 font-medium text-xs disabled:opacity-50 transition-colors shadow-sm"
+                          >
+                            {deleting ? 'Deleting Agent...' : 'Delete Agent'}
+                          </button>
+                        </div>
+                      </div>
+                    </>
+                  )}
                 </div>
               )}
 

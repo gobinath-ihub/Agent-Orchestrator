@@ -6,6 +6,7 @@ import { dynamicAgentFactory } from "../factory/builder";
 import { eventEngine } from "../core/execution/events";
 import { governanceService } from "../governance";
 import { ceoAgent } from "../core/orchestrator/ceo";
+import { csuiteOrchestrator } from "../core/orchestrator/csuite_orchestrator";
 
 import { 
   ProjectModel, 
@@ -84,9 +85,15 @@ export class OrchestrationAPI {
   async orchestrateGoal(goalDescription: string, projectId?: string, missionId?: string, existingGoalId?: string) {
     const goalId = existingGoalId || randomUUID();
     
-    const existingRun = await OrchestrationRunModel.findOne({ goalId }).lean();
-    if (existingRun && ['INITIALIZED', 'pending', 'running', 'retrying'].includes(existingRun.status)) {
-       return { runId: existingRun.id, goalId, status: existingRun.status };
+    const existingRun = await OrchestrationRunModel.findOne({ 
+      $or: [
+        { goalId },
+        ...(projectId ? [{ projectId }] : [])
+      ],
+      status: { $nin: ['ORCHESTRATION_COMPLETED', 'ORCHESTRATION_FAILED'] }
+    }).sort({ createdAt: -1 }).lean();
+    if (existingRun) {
+       return { runId: existingRun.id, goalId: existingRun.goalId, status: existingRun.status };
     }
     
     if (!existingGoalId) {
@@ -121,6 +128,20 @@ export class OrchestrationAPI {
   async executePlan(workflowTemplate: WorkflowTemplate) {
     const workflow = await workflowEngine.startWorkflow(workflowTemplate);
 
+    // Trigger sub-agent generation for any C-Suite orchestration tasks
+    const orchestrationTasks = await TaskModel.find({ 
+      workflowId: workflow.id, 
+      type: 'ORCHESTRATION_TASK' 
+    }).lean();
+
+    for (const task of orchestrationTasks) {
+      if (task.assigneeAgentId) {
+        csuiteOrchestrator.planSubTasks(task.goalId, task.projectId || undefined, task.assigneeAgentId).catch(err => {
+          console.error(`[executePlan] Failed subagent orchestration for task ${task.id}:`, err);
+        });
+      }
+    }
+
     return workflow;
   }
 
@@ -136,6 +157,34 @@ export class OrchestrationAPI {
 
   async updateAgent(id: string, data: any) {
     return agentService.updateAgent(id, data);
+  }
+
+  async deleteAgent(id: string) {
+    const agent = await AgentModel.findOne({ id }).lean();
+    if (!agent) {
+      throw new Error("Agent not found");
+    }
+    if (agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Officer')) {
+      throw new Error("Cannot delete the default Master Orchestrator (CEO)");
+    }
+
+    if (agent.type === 'CSUITE_AGENT') {
+      const subAgents = await AgentModel.find({ parentAgentId: id }).lean();
+      const subAgentIds = subAgents.map((a: any) => a.id);
+      
+      if (subAgentIds.length > 0) {
+        await AgentModel.deleteMany({ parentAgentId: id });
+        await TaskModel.deleteMany({ assigneeAgentId: { $in: subAgentIds } });
+      }
+      
+      await TaskModel.deleteMany({ assigneeAgentId: id });
+    } else {
+      await TaskModel.deleteMany({ assigneeAgentId: id });
+    }
+
+    await AgentModel.deleteOne({ id });
+
+    return { success: true, id };
   }
 
   // Tasks
