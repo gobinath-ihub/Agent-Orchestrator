@@ -1,43 +1,74 @@
-import axios from 'axios';
-
 const API_BASE = '/api';
 
+async function request<T = any>(endpoint: string, options: RequestInit = {}): Promise<T> {
+  const headers = {
+    'Content-Type': 'application/json',
+    ...(options.headers || {})
+  };
+
+  const response = await fetch(endpoint, {
+    ...options,
+    headers
+  });
+
+  if (!response.ok) {
+    const errorData = await response.json().catch(() => ({}));
+    throw new Error(errorData.error?.message || errorData.error || `Request failed with status ${response.status}`);
+  }
+
+  const text = await response.text();
+  return text ? JSON.parse(text) : ({} as T);
+}
+
+function buildUrl(endpoint: string, params?: Record<string, string | undefined>): string {
+  if (!params) return endpoint;
+  const searchParams = new URLSearchParams();
+  for (const [key, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && value !== '') {
+      searchParams.append(key, value);
+    }
+  }
+  const qs = searchParams.toString();
+  return qs ? `${endpoint}?${qs}` : endpoint;
+}
+
 export const apiClient = {
-  getProjects: () => axios.get(`${API_BASE}/projects`).then(res => res.data),
-  createProject: (name: string) => axios.post(`${API_BASE}/projects`, { name }).then(res => res.data),
-  deleteProject: (id: string) => axios.delete(`${API_BASE}/projects/${id}`).then(res => res.data),
-  createMission: (projectId: string, description: string) => axios.post(`${API_BASE}/missions`, { projectId, description }).then(res => res.data),
-  getMissions: (projectId?: string) => axios.get(`${API_BASE}/missions`, { params: { projectId } }).then(res => res.data),
+  getProjects: () => request(`${API_BASE}/projects`),
+  createProject: (name: string) => request(`${API_BASE}/projects`, { method: 'POST', body: JSON.stringify({ name }) }),
+  deleteProject: (id: string) => request(`${API_BASE}/projects/${id}`, { method: 'DELETE' }),
+  createMission: (projectId: string, description: string) => 
+    request(`${API_BASE}/missions`, { method: 'POST', body: JSON.stringify({ projectId, description }) }),
+  getMissions: (projectId?: string) => request(buildUrl(`${API_BASE}/missions`, { projectId })),
   
   planGoal: (description: string, projectId?: string, missionId?: string, existingGoalId?: string) => 
-    axios.post(`${API_BASE}/plan`, { description, projectId, missionId, existingGoalId }).then(res => res.data),
+    request(`${API_BASE}/plan`, { method: 'POST', body: JSON.stringify({ description, projectId, missionId, existingGoalId }) }),
     
   orchestrateGoal: (description: string, projectId?: string, missionId?: string, existingGoalId?: string) => 
-    axios.post(`${API_BASE}/goals`, { description, projectId, missionId, existingGoalId }).then(res => res.data),
+    request(`${API_BASE}/goals`, { method: 'POST', body: JSON.stringify({ description, projectId, missionId, existingGoalId }) }),
     
   getOrchestrationRun: (runId: string) => 
-    axios.get(`${API_BASE}/orchestrate/${runId}`).then(res => res.data),
+    request(`${API_BASE}/orchestrate/${runId}`),
     
   executePlan: (plan: any) => 
-    axios.post(`${API_BASE}/execute`, { plan }).then(res => res.data),
+    request(`${API_BASE}/execute`, { method: 'POST', body: JSON.stringify({ plan }) }),
 
-  getGoals: (projectId?: string) => axios.get(`${API_BASE}/goals`, { params: { projectId } }).then(res => res.data),
-  createGoal: (description: string) => axios.post(`${API_BASE}/goals`, { description }).then(res => res.data),
+  getGoals: (projectId?: string) => request(buildUrl(`${API_BASE}/goals`, { projectId })),
+  createGoal: (description: string) => request(`${API_BASE}/goals`, { method: 'POST', body: JSON.stringify({ description }) }),
   
-  getWorkflows: (projectId?: string) => axios.get(`${API_BASE}/workflows`, { params: { projectId } }).then(res => res.data),
+  getWorkflows: (projectId?: string) => request(buildUrl(`${API_BASE}/workflows`, { projectId })),
   
-  getTasks: (projectId?: string) => axios.get(`${API_BASE}/tasks`, { params: { projectId } }).then(res => res.data),
-  getTask: (id: string) => axios.get(`${API_BASE}/tasks/${id}`).then(res => res.data),
-  createTask: (data: any) => axios.post(`${API_BASE}/tasks`, data).then(res => res.data),
+  getTasks: (projectId?: string) => request(buildUrl(`${API_BASE}/tasks`, { projectId })),
+  getTask: (id: string) => request(`${API_BASE}/tasks/${id}`),
+  createTask: (data: any) => request(`${API_BASE}/tasks`, { method: 'POST', body: JSON.stringify(data) }),
   
-  getAgents: (projectId?: string) => axios.get(`${API_BASE}/agents`, { params: { projectId } }).then(res => res.data),
-  updateAgent: (id: string, data: any) => axios.put(`${API_BASE}/agents/${id}`, data).then(res => res.data),
-  deleteAgent: (id: string) => axios.delete(`${API_BASE}/agents/${id}`).then(res => res.data),
+  getAgents: (projectId?: string) => request(buildUrl(`${API_BASE}/agents`, { projectId })),
+  updateAgent: (id: string, data: any) => request(`${API_BASE}/agents/${id}`, { method: 'PUT', body: JSON.stringify(data) }),
+  deleteAgent: (id: string) => request(`${API_BASE}/agents/${id}`, { method: 'DELETE' }),
   
-  getEvents: (projectId?: string) => axios.get(`${API_BASE}/events`, { params: { projectId } }).then(res => res.data),
+  getEvents: (projectId?: string) => request(buildUrl(`${API_BASE}/events`, { projectId })),
   
-  getExecutions: (projectId?: string) => axios.get(`${API_BASE}/executions`, { params: { projectId } }).then(res => res.data),
+  getExecutions: (projectId?: string) => request(buildUrl(`${API_BASE}/executions`, { projectId })),
   
-  getMessages: (agentId: string, taskId?: string) => axios.get(`${API_BASE}/messages`, { params: { agentId, taskId } }).then(res => res.data),
-  createMessage: (data: any) => axios.post(`${API_BASE}/messages`, data).then(res => res.data),
+  getMessages: (agentId: string, taskId?: string) => request(buildUrl(`${API_BASE}/messages`, { agentId, taskId })),
+  createMessage: (data: any) => request(`${API_BASE}/messages`, { method: 'POST', body: JSON.stringify(data) }),
 };

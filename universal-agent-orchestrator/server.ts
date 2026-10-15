@@ -11,10 +11,45 @@ import { ProjectModel, MissionModel, TaskModel, GoalModel } from './storage/sche
 import { OrchestrationError } from './core/orchestrator/errors';
 
 const app = express();
-const port = 3000;
+const port = process.env.PORT || 3000;
 
-app.use(cors());
+// Strict CORS allowlist to prevent arbitrary origin reflection (CWE-942 / RT-CORS-001)
+const ALLOWED_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:8000',
+  'http://127.0.0.1:8000'
+];
+
+app.use(cors({
+  origin: (origin, callback) => {
+    // Allow non-browser requests without origin header (e.g. curl, server-to-server)
+    if (!origin) {
+      return callback(null, true);
+    }
+    if (ALLOWED_ORIGINS.includes(origin)) {
+      return callback(null, true);
+    }
+    // Disallow and do not reflect untrusted origins
+    return callback(null, false);
+  },
+  credentials: true,
+  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
+  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
+}));
+
 app.use(express.json());
+
+// Public status endpoint
+app.get('/api/status', (req, res) => {
+  res.json({
+    status: 'healthy',
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString()
+  });
+});
 
 // Initialize DB
 initDb();
