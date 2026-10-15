@@ -1,0 +1,9 @@
+{
+  "name": "Orchestration-layer",
+  "version": "1.0.0",
+  "scripts": {
+    "start": "cd universal-agent-orchestrator && npx tsx server.ts",
+    "dev": "cd universal-agent-orchestrator && npm run dev",
+    "test": "echo \"No test specified\""
+  }
+}

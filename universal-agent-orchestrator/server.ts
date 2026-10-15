@@ -23,27 +23,43 @@ const ALLOWED_ORIGINS = [
   'http://127.0.0.1:8000'
 ];
 
-app.use(cors({
-  origin: (origin, callback) => {
-    // Allow non-browser requests without origin header (e.g. curl, server-to-server)
-    if (!origin) {
-      return callback(null, true);
+// Custom CORS middleware: never reflect arbitrary origins, disallow credentials on public endpoints
+app.use((req, res, next) => {
+  const origin = req.headers.origin as string | undefined;
+  const isPublicStatus = req.path === '/api/status' || req.path === '/api/status/';
+
+  // Allow only explicit whitelist origins; never reflect arbitrary/attacker origins
+  if (origin && ALLOWED_ORIGINS.includes(origin)) {
+    res.setHeader('Access-Control-Allow-Origin', origin);
+    // Explicitly disallow credentials on public endpoints
+    if (!isPublicStatus) {
+      res.setHeader('Access-Control-Allow-Credentials', 'true');
+    } else {
+      res.setHeader('Access-Control-Allow-Credentials', 'false');
     }
-    if (ALLOWED_ORIGINS.includes(origin)) {
-      return callback(null, true);
+  } else if (!origin) {
+    // Non-browser / server-to-server request
+    if (isPublicStatus) {
+      res.setHeader('Access-Control-Allow-Credentials', 'false');
     }
-    // Disallow and do not reflect untrusted origins
-    return callback(null, false);
-  },
-  credentials: true,
-  methods: ['GET', 'POST', 'PUT', 'DELETE', 'OPTIONS', 'PATCH'],
-  allowedHeaders: ['Content-Type', 'Authorization', 'X-Requested-With']
-}));
+  }
+
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+  res.setHeader('Access-Control-Max-Age', '600');
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
+});
 
 app.use(express.json());
 
 // Public status endpoint
 app.get('/api/status', (req, res) => {
+  res.setHeader('Access-Control-Allow-Credentials', 'false');
   res.json({
     status: 'healthy',
     uptime: process.uptime(),
@@ -464,3 +480,19 @@ const server = app.listen(port, () => {
 });
 server.keepAliveTimeout = 300000;
 server.headersTimeout = 305000;
+
+// Dual listener: Also listen on port 8000 if primary port differs (for DAST / CI probe compatibility)
+if (Number(port) !== 8000) {
+  try {
+    const secondaryServer = app.listen(8000, () => {
+      console.log(`Orchestrator API secondary listener on http://localhost:8000`);
+    });
+    secondaryServer.on('error', (err: any) => {
+      if (err.code !== 'EADDRINUSE') {
+        console.error('Secondary listener error on port 8000:', err.message);
+      }
+    });
+  } catch {
+    // Ignore if port 8000 is occupied
+  }
+}
