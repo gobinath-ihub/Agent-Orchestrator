@@ -1,8 +1,8 @@
 export function detectRequestedRole(goalDescription: string): { isAgentCreation: boolean; role: string; fullName: string } {
   const trimmed = (goalDescription || "").trim();
 
-  // A long goal or mission description (e.g. multi-sentence or full paragraph) is NOT an agent creation command
-  if (!trimmed || trimmed.split(/\s+/).length > 20) {
+  // If text is multi-sentence or has more than 12 words, it is a project/goal description, NOT a single-agent creation directive
+  if (!trimmed || trimmed.split(/\s+/).length > 12) {
     return { isAgentCreation: false, role: "", fullName: "" };
   }
 
@@ -30,7 +30,7 @@ export function detectRequestedRole(goalDescription: string): { isAgentCreation:
 
   // 1. Explicit command targeting an agent or role specifically
   // e.g. "create a CMO agent", "add a CFO role", "hire a Growth Marketing agent"
-  const explicitAgentMatch = trimmed.match(/(?:create|add|provision|hire|setup|deploy)\s+(?:a\s+|an\s+|the\s+)?([A-Za-z0-9\s/&-]+?)\s+(?:agent|role)\b/i);
+  const explicitAgentMatch = trimmed.match(/^(?:please\s+)?(?:create|add|provision|hire|setup|deploy)\s+(?:a\s+|an\s+|the\s+)?([A-Za-z0-9\s/&-]+?)\s+(?:agent|role)\b/i);
 
   // 2. Direct creation targeting a known C-suite executive title without the word "agent"
   // e.g. "create a CMO", "add CFO", "hire Chief Marketing Officer"
@@ -55,7 +55,6 @@ export function detectRequestedRole(goalDescription: string): { isAgentCreation:
 
   // Only allow custom role creation if the explicit "agent" or "role" keyword was present
   if (explicitAgentMatch) {
-    // Only uppercase 2-5 letter strings (e.g. CMO, CRO) are treated as acronyms
     const isShortCode = /^[A-Z]{2,5}$/.test(raw);
     const role = isShortCode ? raw.toUpperCase() : raw;
     const fullName = isShortCode ? `${raw.toUpperCase()} Agent` : `${raw} Agent`;
@@ -70,45 +69,52 @@ export function buildCeoPrompt(projectContext: string, missionContext: string, g
   const requested = detectRequestedRole(goalDescription);
   
   let dynamicInstructions = "";
-  if (requested.isAgentCreation) {
-    dynamicInstructions = `CRITICAL DIRECTIVE - EXPLICIT AGENT CREATION REQUEST:
-The user explicitly commanded you to CREATE A NEW AGENT: "${requested.role}" (${requested.fullName}).
-1. You MUST directly include "${requested.role}" as a new executive in "cSuiteLeaders" with name "${requested.fullName}".
-2. DO NOT assign tasks to the CTO, COO, or other existing agents to "build", "code", or "deploy" this agent! In this organization, agents are executive peers that you provision directly.
-3. Provide 4-6 rich domain capabilities for ${requested.role}.
-4. Assign 2-3 initial PROJECT_TASKs directly to this new ${requested.role} agent so they begin operating immediately.`;
-  } else if (hasExistingAgents) {
-    dynamicInstructions = `IMPORTANT: USE EXISTING AGENTS BY DEFAULT.
-You should assign tasks ONLY to the roles provided in the "Available Roles" list.
-If a task requires a role that is not in the list, assign it to the closest matching available role.
-EXCEPTION: If the user's task EXPLICITLY asks you to create or generate a NEW specialized agent/role, you may invent that specific new role. Otherwise, strictly stick to the existing roles.
-
-For EVERY selected C-Suite leader, you must provide:
-- Their standard \`role\` (MUST exactly match one of the Available Roles, UNLESS the user explicitly requested a new one)
-- A clear \`name\`
-- Your \`reasoning\` for selecting them for this specific orchestration
-- Their \`capabilities\` (Provide an array of 4-6 specific skills ONLY if you are generating a newly requested agent)
-- The \`tasks\` assigned to them. 
-
-TASK GENERATION RULES:
-1. Generate a reasonable number of PROJECT_TASKS (Typically 2–4). These are actual work required to achieve the project objective.
-2. PLUS: Exactly 1 ORCHESTRATION_TASK ONLY IF deeper specialist work is actually required. Do not create unnecessary specialist teams.
-3. Every task must have a \`type\` field which is exactly either "PROJECT_TASK" or "ORCHESTRATION_TASK".`;
-  } else {
-    dynamicInstructions = `IMPORTANT: BUILD YOUR C-SUITE TEAM.
+  if (!hasExistingAgents) {
+    // Brand new project: ALWAYS build the full executive C-Suite team
+    dynamicInstructions = `IMPORTANT: BUILD YOUR FULL C-SUITE TEAM.
 Because this is a brand new project, you currently have NO existing agents. 
-You must dynamically select standard C-Suite roles (e.g., CTO, CPO, CISO, CFO, COO, CMO) that are required to solve the user's problem.
+You must dynamically select and provision all standard C-Suite roles required for this organization:
+- Chief Technology Officer (CTO)
+- Chief Product Officer (CPO)
+- Chief Information Security Officer (CISO)
+- Chief Operating Officer (COO) or Chief Financial Officer (CFO)
+(and any other relevant executives like CMO if marketing/growth is needed).
 
 For EVERY selected C-Suite leader, you must provide:
-- Their standard \`role\` (e.g., CTO, CPO)
+- Their standard \`role\` (e.g., CTO, CPO, CISO, CFO, COO, CMO)
 - A clear \`name\` (e.g., Chief Technology Officer)
 - Your \`reasoning\` for selecting them to join your C-Suite
 - Their \`capabilities\` (An array of 4-6 highly specific skills they bring to this project)
 - The \`tasks\` assigned to them. 
 
 TASK GENERATION RULES:
+1. For each C-Suite leader, generate 2–3 PROJECT_TASKS representing core deliverables required to achieve the project objective.
+2. For each C-Suite leader, generate EXACTLY 1 ORCHESTRATION_TASK with title "Orchestrate <Role> Specialist Team" and type "ORCHESTRATION_TASK" so their 3rd-layer sub-agent specialist workforce is recruited, coordinated, and supervised.
+3. Every task must have a \`type\` field which is exactly either "PROJECT_TASK" or "ORCHESTRATION_TASK".`;
+  } else if (requested.isAgentCreation) {
+    dynamicInstructions = `CRITICAL DIRECTIVE - EXPLICIT AGENT CREATION REQUEST:
+The user explicitly commanded you to CREATE A NEW AGENT: "${requested.role}" (${requested.fullName}).
+1. You MUST directly include "${requested.role}" as a new executive in "cSuiteLeaders" with name "${requested.fullName}".
+2. DO NOT assign tasks to the CTO, COO, or other existing agents to "build", "code", or "deploy" this agent! In this organization, agents are executive peers that you provision directly.
+3. Provide 4-6 rich domain capabilities for ${requested.role}.
+4. Assign 2-3 initial PROJECT_TASKs directly to this new ${requested.role} agent so they begin operating immediately.
+5. Assign 1 ORCHESTRATION_TASK to orchestrate their domain sub-specialist team with type "ORCHESTRATION_TASK".`;
+  } else {
+    dynamicInstructions = `IMPORTANT: USE EXISTING AGENTS BY DEFAULT.
+You should assign tasks ONLY to the roles provided in the "Available Roles" list.
+If a task requires a role that is not in the list, assign it to the closest matching available role.
+EXCEPTION: If the user's task EXPLICITLY asks you to create or generate a NEW specialized agent/role, you may invent that specific new role. Otherwise, strictly stick to the existing roles.
+
+For EVERY selected C-Suite leader, you must provide:
+- Their standard \`role\` (MUST exactly match one of the Available Roles)
+- A clear \`name\`
+- Your \`reasoning\` for selecting them for this specific orchestration
+- Their \`capabilities\` (Provide an array of 4-6 specific skills)
+- The \`tasks\` assigned to them. 
+
+TASK GENERATION RULES:
 1. Generate a reasonable number of PROJECT_TASKS (Typically 2–4). These are actual work required to achieve the project objective.
-2. PLUS: Exactly 1 ORCHESTRATION_TASK ONLY IF deeper specialist work is actually required (e.g. "Build and Orchestrate 3rd-Layer Specialist Team"). Do not create unnecessary specialist teams.
+2. PLUS: Exactly 1 ORCHESTRATION_TASK ONLY IF deeper specialist work is actually required. Do not create unnecessary specialist teams.
 3. Every task must have a \`type\` field which is exactly either "PROJECT_TASK" or "ORCHESTRATION_TASK".`;
   }
 
@@ -141,8 +147,8 @@ Respond with ONLY problem-specific structured JSON in exactly this shape — no 
   },
   "cSuiteLeaders": [
     {
-      "role": "${requested.isAgentCreation ? requested.role : (hasExistingAgents ? 'ROLE_FROM_AVAILABLE_LIST' : 'CTO')}",
-      "name": "${requested.isAgentCreation ? requested.fullName : 'Chief Technology Officer'}",
+      "role": "${!hasExistingAgents ? 'CTO' : (requested.isAgentCreation ? requested.role : 'ROLE_FROM_AVAILABLE_LIST')}",
+      "name": "${!hasExistingAgents ? 'Chief Technology Officer' : (requested.isAgentCreation ? requested.fullName : 'ROLE_NAME')}",
       "reasoning": "<why this leader is handling these tasks>",
       "capabilities": ["<skill1>", "<skill2>"],
       "tasks": [

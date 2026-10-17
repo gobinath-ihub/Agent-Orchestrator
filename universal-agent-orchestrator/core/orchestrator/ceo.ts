@@ -173,7 +173,8 @@ export class CEOAgent {
       const plan = await provider.analyzeGoal(prompt, apiKey);
 
       const req = detectRequestedRole(goalDescription);
-      if (req.isAgentCreation) {
+      const hasExistingCSuite = existingCSuiteAgents.length > 0;
+      if (hasExistingCSuite && req.isAgentCreation) {
         const hasRequestedRole = (plan.cSuiteLeaders || []).some(
           (l: any) => l.role.toLowerCase() === req.role.toLowerCase() || l.name.toLowerCase().includes(req.role.toLowerCase())
         );
@@ -199,6 +200,20 @@ export class CEOAgent {
                 dependencies: []
               }
             ]
+          });
+        }
+      }
+
+      // Guarantee that every C-Suite leader has at least one ORCHESTRATION_TASK so sub-agents can be spawned
+      for (const leader of plan.cSuiteLeaders || []) {
+        if (!leader.tasks) leader.tasks = [];
+        const hasOrchTask = leader.tasks.some((t: any) => t.type === "ORCHESTRATION_TASK");
+        if (!hasOrchTask) {
+          leader.tasks.push({
+            title: `Orchestrate ${leader.name || leader.role} Specialist Team`,
+            description: `Recruit, direct, and coordinate 3rd-layer sub-agent specialist workforce under the ${leader.name || leader.role}.`,
+            type: "ORCHESTRATION_TASK",
+            dependencies: []
           });
         }
       }
