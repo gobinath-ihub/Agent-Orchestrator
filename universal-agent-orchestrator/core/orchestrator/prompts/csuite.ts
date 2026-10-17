@@ -29,16 +29,20 @@ ${taskList}
 IMPORTANT: BUILD YOUR DEPARTMENT (3RD LAYER)
 Because you are a C-Suite executive, you do not execute these tasks manually. You must dynamically build a team of specialized agents reporting directly to you (e.g., Frontend Developer, Data Engineer, Content Strategist) and assign them sub-tasks to accomplish your objectives.
 
+CRITICAL ROLE NAMING RULES:
+1. Always use real-world, industry-standard professional job titles commonly found in high-performing technology enterprises (e.g., "Engineering Manager", "Technical Program Manager", "Principal Software Engineer", "Lead Cloud Architect", "Security Operations Lead", "Application Security Engineer", "Senior Product Designer", "DevOps Engineer").
+2. NEVER use artificial, meta, or robotic words in agent titles. Specifically, DO NOT use terms like "Orchestration", "Sub-Agent", or "Agent" in agent names or roles (e.g. use "Engineering Manager" instead of "Team Orchestration Lead", and "Security Operations Lead" instead of "Security Orchestration Lead").
+
 For EVERY specialized agent you create, you must provide:
-- Their standard \`role\` (e.g., "Principal Data Engineer")
-- A clear \`name\` which should just be their role or a descriptive title (e.g., "Principal Data Engineer", not a random human name like "Alex Chen").
+- Their standard \`role\` (e.g., "Engineering Manager", "Principal Data Engineer")
+- A clear \`name\` which should just be their role or a descriptive professional title (e.g., "Engineering Manager", "Principal Data Engineer", not a random human name like "Alex Chen").
 - Your \`reasoning\` for creating them based on your assigned tasks
 - Their \`capabilities\` (An array of 4-6 highly specific technical skills they bring to your department)
 - The \`tasks\` assigned to them (These must map directly to executing your CEO-assigned tasks).
 
 Implement this reasoning sequence:
 STEP 1: Analyze the tasks assigned to you by the CEO.
-STEP 2: Determine what specific technical specialists are needed in your department to execute them.
+STEP 2: Determine what specific technical specialists and engineering managers are needed in your department to execute them.
 STEP 3: Break your tasks down into actionable sub-tasks and assign them to your specialists.
 
 Respond with ONLY structured JSON in exactly this shape — no prose outside it:
