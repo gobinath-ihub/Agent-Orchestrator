@@ -21,41 +21,52 @@ export class NVIDIAProvider implements LLMProvider {
     }
     const baseUrl = process.env.NVIDIA_BASE_URL || "https://integrate.api.nvidia.com/v1";
 
-    const model = process.env.NVIDIA_MODEL || "nvidia/llama-3.1-nemotron-70b-instruct";
-    if (!model.trim()) {
-      throw new Error("NVIDIA_MODEL configuration is empty. Please specify a valid model.");
-    }
+    const primaryModel = process.env.NVIDIA_MODEL || "meta/llama-3.2-11b-vision-instruct";
+    const fallbackModel = "meta/llama-3.2-11b-vision-instruct";
+    const modelsToTry = primaryModel === fallbackModel ? [primaryModel] : [primaryModel, fallbackModel];
 
     const REQUEST_TIMEOUT_MS = 600000; // 10 minutes per single request for massive models
 
-    const controller = new AbortController();
-    const reqTimeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
+    let response: any;
+    for (let i = 0; i < modelsToTry.length; i++) {
+      const currentModel = modelsToTry[i];
+      const controller = new AbortController();
+      const reqTimeout = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
 
-    let response;
-    try {
-      console.log(`[LLM] Provider: NVIDIA | Initiating request to ${model}`);
-      response = await fetch(`${baseUrl}/chat/completions`, {
-        method: "POST",
-        headers: {
-          "Authorization": `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-        },
-        body: JSON.stringify({
-          model: model,
-          messages: [{ role: "user", content: prompt }],
-          temperature: 0.2,
-          top_p: 0.7,
-          max_tokens: 4096,
-          stream: false,
-          response_format: { type: "json_object" }
-        }),
-        signal: controller.signal
-      });
+      try {
+        console.log(`[LLM] Provider: NVIDIA | Initiating request to ${currentModel}`);
+        response = await fetch(`${baseUrl}/chat/completions`, {
+          method: "POST",
+          headers: {
+            "Authorization": `Bearer ${apiKey}`,
+            "Content-Type": "application/json",
+          },
+          body: JSON.stringify({
+            model: currentModel,
+            messages: [{ role: "user", content: prompt }],
+            temperature: 0.2,
+            top_p: 0.7,
+            max_tokens: 4096,
+            stream: false,
+            response_format: { type: "json_object" }
+          }),
+          signal: controller.signal
+        });
 
-      clearTimeout(reqTimeout);
+        clearTimeout(reqTimeout);
 
-      if (!response.ok) {
+        if (response.ok) {
+          break; // Succeeded!
+        }
+
         const status = response.status;
+        console.warn(`[LLM] Model ${currentModel} failed with status ${status}`);
+
+        // If this is not the last model and error is retryable/overloaded, try next model
+        if (i < modelsToTry.length - 1 && [404, 408, 429, 500, 502, 503, 504].includes(status)) {
+          console.warn(`[LLM] Attempting fallback model ${modelsToTry[i + 1]}...`);
+          continue;
+        }
 
         // Non-retryable errors
         if ([400, 401, 403, 404, 422].includes(status)) {
@@ -66,21 +77,22 @@ export class NVIDIAProvider implements LLMProvider {
           throw new OrchestrationError(`AI Service rejected request: ${status} - ${errText}`, "ORCHESTRATION_FAILED", false);
         }
 
-        // Retryable errors: 408, 429, 500, 502, 503, 504
         if (status === 429) {
           throw new OrchestrationError("Too many AI requests were made. Please wait and try again.", "LLM_RATE_LIMITED", true);
         }
         throw new OrchestrationError("The AI service is temporarily unavailable. Please try again.", "LLM_PROVIDER_UNAVAILABLE", true);
+      } catch (e: any) {
+        clearTimeout(reqTimeout);
+        if (i < modelsToTry.length - 1) {
+          console.warn(`[LLM] Model ${currentModel} exception: ${e.message}. Attempting fallback...`);
+          continue;
+        }
+        if (e instanceof OrchestrationError) throw e;
+        if (e.name === 'AbortError') {
+          throw new OrchestrationError("The AI request timed out.", "LLM_TIMEOUT", true);
+        }
+        throw new OrchestrationError("Network error contacting AI service.", "LLM_PROVIDER_UNAVAILABLE", true);
       }
-    } catch (e: any) {
-      clearTimeout(reqTimeout);
-
-      if (e instanceof OrchestrationError) throw e;
-
-      if (e.name === 'AbortError') {
-        throw new OrchestrationError("The AI request timed out.", "LLM_TIMEOUT", true);
-      }
-      throw new OrchestrationError("Network error contacting AI service.", "LLM_PROVIDER_UNAVAILABLE", true);
     }
 
     const data = await response.json();

@@ -1,11 +1,10 @@
 export function detectRequestedRole(goalDescription: string): { isAgentCreation: boolean; role: string; fullName: string } {
-  const match = goalDescription.match(/(?:create|add|provision|hire|deploy|setup|new)\s+(?:a\s+|an\s+)?([A-Za-z0-9\s/&-]+?)(?:\s+ag[ae]nt|\s+role)?$/i)
-    || goalDescription.match(/(?:create|add|provision|hire|deploy)\s+(?:a\s+|an\s+)?([A-Za-z0-9\s/&-]+)/i);
+  const trimmed = (goalDescription || "").trim();
 
-  if (!match) return { isAgentCreation: false, role: "", fullName: "" };
-
-  const raw = match[1].trim();
-  const upper = raw.toUpperCase();
+  // A long goal or mission description (e.g. multi-sentence or full paragraph) is NOT an agent creation command
+  if (!trimmed || trimmed.split(/\s+/).length > 20) {
+    return { isAgentCreation: false, role: "", fullName: "" };
+  }
 
   const roleMap: Record<string, { role: string; fullName: string }> = {
     "CMO": { role: "CMO", fullName: "Chief Marketing Officer" },
@@ -29,14 +28,41 @@ export function detectRequestedRole(goalDescription: string): { isAgentCreation:
     "CHIEF HUMAN RESOURCES OFFICER": { role: "CHRO", fullName: "Chief Human Resources Officer" }
   };
 
+  // 1. Explicit command targeting an agent or role specifically
+  // e.g. "create a CMO agent", "add a CFO role", "hire a Growth Marketing agent"
+  const explicitAgentMatch = trimmed.match(/(?:create|add|provision|hire|setup|deploy)\s+(?:a\s+|an\s+|the\s+)?([A-Za-z0-9\s/&-]+?)\s+(?:agent|role)\b/i);
+
+  // 2. Direct creation targeting a known C-suite executive title without the word "agent"
+  // e.g. "create a CMO", "add CFO", "hire Chief Marketing Officer"
+  const directExecutiveMatch = trimmed.match(/^(?:please\s+)?(?:create|add|provision|hire|setup)\s+(?:a\s+|an\s+|the\s+)?([A-Za-z0-9\s/&-]+)$/i);
+
+  let raw = "";
+  if (explicitAgentMatch) {
+    raw = explicitAgentMatch[1].trim();
+  } else if (directExecutiveMatch) {
+    const candidate = directExecutiveMatch[1].trim().toUpperCase();
+    if (roleMap[candidate]) {
+      raw = directExecutiveMatch[1].trim();
+    }
+  }
+
+  if (!raw) return { isAgentCreation: false, role: "", fullName: "" };
+
+  const upper = raw.toUpperCase();
   if (roleMap[upper]) {
     return { isAgentCreation: true, ...roleMap[upper] };
   }
 
-  const isShortCode = /^[A-Za-z]{2,5}$/.test(raw);
-  const role = isShortCode ? raw.toUpperCase() : raw;
-  const fullName = isShortCode ? `${raw.toUpperCase()} Agent` : raw;
-  return { isAgentCreation: true, role, fullName };
+  // Only allow custom role creation if the explicit "agent" or "role" keyword was present
+  if (explicitAgentMatch) {
+    // Only uppercase 2-5 letter strings (e.g. CMO, CRO) are treated as acronyms
+    const isShortCode = /^[A-Z]{2,5}$/.test(raw);
+    const role = isShortCode ? raw.toUpperCase() : raw;
+    const fullName = isShortCode ? `${raw.toUpperCase()} Agent` : `${raw} Agent`;
+    return { isAgentCreation: true, role, fullName };
+  }
+
+  return { isAgentCreation: false, role: "", fullName: "" };
 }
 
 export function buildCeoPrompt(projectContext: string, missionContext: string, goalDescription: string, availableRoles: string): string {

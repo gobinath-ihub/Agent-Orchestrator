@@ -6,6 +6,7 @@ import { GoalModel, ProjectModel, MissionModel, AgentModel, MessageModel, TaskMo
 import { llmFactory } from "../../llm";
 import { agentService } from "../../registry/agents";
 import { buildCeoPrompt, detectRequestedRole } from "./prompts/ceo";
+import { OrchestrationError } from "./errors";
 
 function getStandardCapabilitiesForRole(role: string): string[] {
   const upper = role.toUpperCase();
