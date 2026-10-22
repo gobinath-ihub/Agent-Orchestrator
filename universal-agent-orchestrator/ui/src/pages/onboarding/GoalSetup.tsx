@@ -1,9 +1,8 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useOnboarding } from '../../context/OnboardingContext';
-import { apiClient } from '../../services/api';
 
 export default function GoalSetup({ onNext }: { onNext: () => void }) {
-  const { project, mission, setGoal, setPlan } = useOnboarding();
+  const { project, mission, setGoal } = useOnboarding();
   const [description, setDescription] = useState('');
   const [loading, setLoading] = useState(false);
 

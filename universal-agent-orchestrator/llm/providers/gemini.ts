@@ -1,6 +1,7 @@
-import { LLMPlanOutput, LLMProvider } from "./interface";
+import { LLMPlanOutput, LLMProvider, LLMRequestOptions } from "./interface";
 import { OrchestrationError } from "../../core/orchestrator/errors";
 import { randomUUID } from "crypto";
+import { tokenTracker } from "../../core/tokens";
 
 export class GeminiProvider implements LLMProvider {
   name = "gemini";
@@ -9,7 +10,7 @@ export class GeminiProvider implements LLMProvider {
     return !!process.env.GEMINI_API_KEY;
   }
 
-  async analyzeGoal(prompt: string, apiKeyOverride?: string): Promise<LLMPlanOutput> {
+  async analyzeGoal(prompt: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<LLMPlanOutput> {
     const apiKey = apiKeyOverride || process.env.GEMINI_API_KEY;
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY is missing. Please configure it in the agent settings or environment variables.");
@@ -69,6 +70,22 @@ export class GeminiProvider implements LLMProvider {
       }
       
       const data = await response.json();
+
+      // Record real token usage directly from Gemini usageMetadata
+      if (data?.usageMetadata) {
+        await tokenTracker.recordTokenUsage({
+          projectId: options?.projectId,
+          goalId: options?.goalId,
+          agentId: options?.agentId,
+          provider: "gemini",
+          model: model,
+          operation: options?.operation || "CEO_GOAL_ANALYSIS",
+          promptTokens: data.usageMetadata.promptTokenCount || 0,
+          completionTokens: data.usageMetadata.candidatesTokenCount || 0,
+          totalTokens: data.usageMetadata.totalTokenCount || ((data.usageMetadata.promptTokenCount || 0) + (data.usageMetadata.candidatesTokenCount || 0))
+        });
+      }
+
       const content = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
       
       if (!content) {
@@ -104,7 +121,9 @@ export class GeminiProvider implements LLMProvider {
       });
 
       return parsed;
+
     } catch (e: any) {
+      clearTimeout(reqTimeout);
       if (e.name === "AbortError") {
         throw new OrchestrationError("The AI request timed out.", "LLM_TIMEOUT", true);
       }
@@ -114,7 +133,7 @@ export class GeminiProvider implements LLMProvider {
     }
   }
 
-  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string): Promise<string> {
+  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<string> {
     const apiKey = apiKeyOverride || process.env.GEMINI_API_KEY;
     if (!apiKey) {
       throw new Error("GEMINI_API_KEY is missing.");
@@ -152,6 +171,22 @@ export class GeminiProvider implements LLMProvider {
       }
 
       const data = await response.json();
+
+      // Record real token usage directly from Gemini usageMetadata
+      if (data?.usageMetadata) {
+        await tokenTracker.recordTokenUsage({
+          projectId: options?.projectId,
+          taskId: options?.taskId,
+          agentId: options?.agentId,
+          provider: "gemini",
+          model: model,
+          operation: options?.operation || "AGENT_CHAT",
+          promptTokens: data.usageMetadata.promptTokenCount || 0,
+          completionTokens: data.usageMetadata.candidatesTokenCount || 0,
+          totalTokens: data.usageMetadata.totalTokenCount || ((data.usageMetadata.promptTokenCount || 0) + (data.usageMetadata.candidatesTokenCount || 0))
+        });
+      }
+
       if (data && data.candidates && data.candidates[0].content && data.candidates[0].content.parts) {
         return data.candidates[0].content.parts.map((p: any) => p.text).join("");
       }

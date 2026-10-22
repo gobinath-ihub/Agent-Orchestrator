@@ -211,6 +211,9 @@ const projectSchema = new Schema({
   id: { type: String, required: true, unique: true },
   name: { type: String, required: true },
   status: { type: String, required: true, default: "active" },
+  totalPromptTokens: { type: Number, required: true, default: 0 },
+  totalCompletionTokens: { type: Number, required: true, default: 0 },
+  totalTokens: { type: Number, required: true, default: 0 },
   createdAt: { type: Date, required: true },
   updatedAt: { type: Date, required: true }
 });
@@ -248,3 +251,26 @@ messageSchema.index({ taskId: 1 });
 messageSchema.index({ goalId: 1 });
 
 export const MessageModel = mongoose.models.Message || mongoose.model('Message', messageSchema);
+
+// ==========================================
+// Token Usage Tracking (Real-time LLM tokens)
+// ==========================================
+const tokenUsageSchema = new Schema({
+  id: { type: String, required: true, unique: true },
+  projectId: { type: String, required: true, index: true },
+  goalId: { type: String },
+  taskId: { type: String },
+  agentId: { type: String },
+  provider: { type: String, required: true },
+  model: { type: String, required: true },
+  operation: { type: String, required: true },
+  promptTokens: { type: Number, required: true, default: 0 },
+  completionTokens: { type: Number, required: true, default: 0 },
+  totalTokens: { type: Number, required: true, default: 0 },
+  createdAt: { type: Date, required: true, default: Date.now }
+});
+tokenUsageSchema.index({ projectId: 1, createdAt: -1 });
+tokenUsageSchema.index({ operation: 1 });
+tokenUsageSchema.index({ model: 1 });
+
+export const TokenUsageModel = mongoose.models.TokenUsage || mongoose.model('TokenUsage', tokenUsageSchema);

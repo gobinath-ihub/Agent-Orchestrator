@@ -8,7 +8,7 @@ async function fixAdapters() {
   await mongoose.connect(MONGODB_URI);
   console.log('[Fix] Connected to DB.');
 
-  const db = mongoose.connection.db;
+  const db = mongoose.connection.db!;
   const agentsCol = db.collection('agents');
 
   const result = await agentsCol.updateMany(

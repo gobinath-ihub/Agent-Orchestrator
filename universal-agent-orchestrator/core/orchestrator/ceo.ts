@@ -170,7 +170,12 @@ export class CEOAgent {
       const availableRoles = existingCSuiteAgents.map((a: any) => a.role).join(", ") || "No C-Suite agents provisioned";
 
       const prompt = buildCeoPrompt(projectContext, missionContext, goalDescription, availableRoles);
-      const plan = await provider.analyzeGoal(prompt, apiKey);
+      const plan = await provider.analyzeGoal(prompt, apiKey, {
+        projectId,
+        goalId,
+        agentId: ceoId,
+        operation: "CEO_GOAL_ANALYSIS"
+      });
 
       const req = detectRequestedRole(goalDescription);
       const hasExistingCSuite = existingCSuiteAgents.length > 0;
@@ -186,6 +191,9 @@ export class CEOAgent {
             name: req.fullName,
             reasoning: `Directly created and onboarded per user directive: "${goalDescription}"`,
             capabilities: getStandardCapabilitiesForRole(req.role),
+            responsibility: `Oversee ${req.fullName} strategy and operations.`,
+            systemPrompt: `You are the ${req.fullName} responsible for leading domain operations.`,
+            priority: "required",
             tasks: [
               {
                 title: `Establish ${req.fullName} Strategy and Roadmap`,

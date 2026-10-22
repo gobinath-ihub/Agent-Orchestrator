@@ -18,7 +18,8 @@ import {
   TaskModel, 
   ExecutionModel, 
   EventModel, 
-  MessageModel 
+  MessageModel,
+  TokenUsageModel
 } from "../storage/schema";
 import { randomUUID } from "crypto";
 import * as fs from "fs";
@@ -29,7 +30,15 @@ export class OrchestrationAPI {
   async createProject(name: string) {
     const id = randomUUID();
     const now = new Date();
-    await ProjectModel.create({ id, name, createdAt: now, updatedAt: now });
+    await ProjectModel.create({ 
+      id, 
+      name, 
+      totalPromptTokens: 0,
+      totalCompletionTokens: 0,
+      totalTokens: 0,
+      createdAt: now, 
+      updatedAt: now 
+    });
 
     const existingCeos = await AgentModel.find({ projectId: id, isDefault: true }).lean();
 
@@ -63,6 +72,8 @@ export class OrchestrationAPI {
     await TaskModel.deleteMany({ projectId: id });
     await ExecutionModel.deleteMany({ projectId: id });
     await EventModel.deleteMany({ projectId: id });
+    await MessageModel.deleteMany({ projectId: id });
+    await TokenUsageModel.deleteMany({ projectId: id });
   }
 
   // Missions

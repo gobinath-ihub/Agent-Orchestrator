@@ -1,9 +1,8 @@
 {
-  "name": "Orchestration-layer",
+  "name": "orchestration-framework-analysis",
   "version": "1.0.0",
   "scripts": {
-    "start": "cd universal-agent-orchestrator && npx tsx server.ts",
-    "dev": "cd universal-agent-orchestrator && npm run dev",
-    "test": "echo \"No test specified\""
+    "dev": "npm --prefix universal-agent-orchestrator run dev",
+    "start": "npm --prefix universal-agent-orchestrator run dev"
   }
 }

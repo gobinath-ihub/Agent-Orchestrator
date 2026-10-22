@@ -4,9 +4,8 @@
   "description": "",
   "main": "index.js",
   "scripts": {
-    "start": "npx tsx server.ts",
     "test": "echo \"Error: no test specified\" && exit 1",
-    "dev": "concurrently \"npx tsx server.ts\" \"npm run dev --prefix ui\""
+    "dev": "concurrently \"npx tsx watch server.ts\" \"npm run dev --prefix ui\""
   },
   "keywords": [],
   "author": "",

@@ -1,5 +1,5 @@
 import mongoose from 'mongoose';
-import { AgentModel } from './storage/schema';
+import { AgentModel } from '../storage/schema';
 
 async function fix() {
   await mongoose.connect('mongodb://localhost:27017/orchestrator');

@@ -1,8 +1,8 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
 
-type Project = { id: string; name: string };
+type Project = { id: string; name: string; totalTokens?: number; totalPromptTokens?: number; totalCompletionTokens?: number };
 type Mission = { id: string; projectId: string; description: string };
-export type Plan = { requiredCapabilities: string[]; tasks: any[]; goalId?: string };
+export type Plan = { requiredCapabilities: string[]; tasks: any[]; goalId?: string; agents?: any[]; analysis?: any };
 
 interface OnboardingContextType {
   project: Project | null;
@@ -13,10 +13,10 @@ interface OnboardingContextType {
   setProject: (p: Project) => void;
   setMission: (m: Mission) => void;
   setGoal: (g: string) => void;
-  setPlan: (p: Plan) => void;
+  setPlan: (p: Plan | null) => void;
   
   clearOnboarding: () => void;
-  switchProject: (p: Project) => void;
+  switchProject: (p: Project | null) => void;
 }
 
 export const OnboardingContext = createContext<OnboardingContextType | undefined>(undefined);
@@ -61,7 +61,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     else localStorage.removeItem('agy_plan');
   }, [plan]);
 
-  const setPlan = (p: Plan) => {
+  const setPlan = (p: Plan | null) => {
     setPlanState(p);
   }
 
@@ -73,7 +73,7 @@ export function OnboardingProvider({ children }: { children: React.ReactNode }) 
     localStorage.clear();
   };
 
-  const switchProject = (p: Project) => {
+  const switchProject = (p: Project | null) => {
     setProject(p);
     // Ideally we would fetch the mission here, but for now we can just clear it to let the Dashboard handle it or just clear it.
     // If we switch project, we bypass the onboarding flow.

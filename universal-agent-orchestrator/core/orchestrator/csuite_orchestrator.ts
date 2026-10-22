@@ -107,7 +107,12 @@ export class CSuiteOrchestrator {
             console.log(`[LLM] Switching to fallback NVIDIA provider`);
           }
 
-          subPlan = await provider.analyzeSubTasks(prompt, currentKey);
+          subPlan = await provider.analyzeSubTasks(prompt, currentKey, {
+            projectId,
+            goalId,
+            agentId: agent.id,
+            operation: "CSUITE_SUBTASK_PLANNING"
+          });
           break;
         } catch (err: any) {
           attempt++;
@@ -179,7 +184,7 @@ export class CSuiteOrchestrator {
           
           console.log(`[TASK] Creating new task`);
           const dbTask = await TaskModel.create({
-            id: t.id || randomUUID(),
+            id: (t as any).id || randomUUID(),
             identityKey: taskIdentityKey,
             projectId: projectId || null,
             goalId: goalId || "unknown-goal",

@@ -1,6 +1,7 @@
-import { LLMPlanOutput, LLMSubPlanOutput, LLMProvider } from "./interface";
+import { LLMPlanOutput, LLMSubPlanOutput, LLMProvider, LLMRequestOptions } from "./interface";
 import { randomUUID } from "crypto";
 import { OrchestrationError } from "../../core/orchestrator/errors";
+import { tokenTracker } from "../../core/tokens";
 
 const FALLBACK_MODELS = [
   "nvidia/nemotron-3.5-super-vl-120b-a12b",
@@ -39,7 +40,7 @@ export class NVIDIAProvider implements LLMProvider {
     return !!process.env.NVIDIA_API_KEY;
   }
 
-  async analyzeGoal(prompt: string, apiKeyOverride?: string): Promise<LLMPlanOutput> {
+  async analyzeGoal(prompt: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<LLMPlanOutput> {
     const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
     if (!apiKey) {
       throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
@@ -96,6 +97,22 @@ export class NVIDIAProvider implements LLMProvider {
         }
 
         const data = await response.json();
+
+        // Record real token usage directly from API response
+        if (data?.usage) {
+          await tokenTracker.recordTokenUsage({
+            projectId: options?.projectId,
+            goalId: options?.goalId,
+            agentId: options?.agentId,
+            provider: "nvidia",
+            model: model,
+            operation: options?.operation || "CEO_GOAL_ANALYSIS",
+            promptTokens: data.usage.prompt_tokens || 0,
+            completionTokens: data.usage.completion_tokens || 0,
+            totalTokens: data.usage.total_tokens || ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0))
+          });
+        }
+
         const parsed = extractJsonFromResponse(data) as LLMPlanOutput;
 
         if (!parsed.analysis || !parsed.cSuiteLeaders || !Array.isArray(parsed.cSuiteLeaders)) {
@@ -133,7 +150,7 @@ export class NVIDIAProvider implements LLMProvider {
     throw new OrchestrationError(lastError?.message || "Failed to execute AI request with configured models.", "ORCHESTRATION_FAILED", true);
   }
 
-  async analyzeSubTasks(prompt: string, apiKeyOverride?: string): Promise<LLMSubPlanOutput> {
+  async analyzeSubTasks(prompt: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<LLMSubPlanOutput> {
     const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
     if (!apiKey) {
       throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
@@ -189,6 +206,22 @@ export class NVIDIAProvider implements LLMProvider {
         }
 
         const data = await response.json();
+
+        // Record real token usage directly from API response
+        if (data?.usage) {
+          await tokenTracker.recordTokenUsage({
+            projectId: options?.projectId,
+            goalId: options?.goalId,
+            agentId: options?.agentId,
+            provider: "nvidia",
+            model: model,
+            operation: options?.operation || "CSUITE_SUBTASK_PLANNING",
+            promptTokens: data.usage.prompt_tokens || 0,
+            completionTokens: data.usage.completion_tokens || 0,
+            totalTokens: data.usage.total_tokens || ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0))
+          });
+        }
+
         const parsed = extractJsonFromResponse(data) as LLMSubPlanOutput;
 
         if (!parsed.analysis || !parsed.dynamicAgents || !Array.isArray(parsed.dynamicAgents)) {
@@ -225,7 +258,7 @@ export class NVIDIAProvider implements LLMProvider {
     throw new OrchestrationError(lastError?.message || "Failed to execute subtask AI request with configured models.", "ORCHESTRATION_FAILED", true);
   }
 
-  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string): Promise<string> {
+  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<string> {
     const apiKey = apiKeyOverride || process.env.NVIDIA_API_KEY;
     if (!apiKey) {
       throw new Error("NVIDIA_API_KEY is missing. Please configure it in the agent settings or environment variables.");
@@ -271,6 +304,22 @@ export class NVIDIAProvider implements LLMProvider {
         }
 
         const data = await response.json();
+
+        // Record real token usage directly from API response
+        if (data?.usage) {
+          await tokenTracker.recordTokenUsage({
+            projectId: options?.projectId,
+            taskId: options?.taskId,
+            agentId: options?.agentId,
+            provider: "nvidia",
+            model: model,
+            operation: options?.operation || "AGENT_CHAT",
+            promptTokens: data.usage.prompt_tokens || 0,
+            completionTokens: data.usage.completion_tokens || 0,
+            totalTokens: data.usage.total_tokens || ((data.usage.prompt_tokens || 0) + (data.usage.completion_tokens || 0))
+          });
+        }
+
         return data.choices?.[0]?.message?.content || "";
       } catch (e: any) {
         clearTimeout(timeoutId);

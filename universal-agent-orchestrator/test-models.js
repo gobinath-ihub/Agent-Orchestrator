@@ -6,7 +6,7 @@ const models = [
 "nvidia/llama-3.1-nemotron-51b-instruct",
 "nvidia/llama-3.2-nv-embedqa-1b-v1"
 ];
-const key = process.env.NVIDIA_API_KEY || "";
+const key = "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";
 (async () => {
   for (const m of models) {
     const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {

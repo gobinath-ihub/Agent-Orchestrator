@@ -6,7 +6,7 @@ import { ChevronRight, Send } from 'lucide-react';
 
 export default function AgentWorkspace() {
   const { agentId } = useParams();
-  const { project } = useOnboarding();
+  const { project, mission, plan } = useOnboarding();
   const [agent, setAgent] = useState<any>(null);
   const [tasks, setTasks] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);

@@ -11,6 +11,7 @@ export class ContextManager {
     const task: Task = {
       id: taskRecord.id,
       goalId: taskRecord.goalId,
+      title: taskRecord.title || taskRecord.description || "Task",
       description: taskRecord.description || "",
       requiredCapabilities: JSON.parse(taskRecord.requiredCapabilities),
       status: taskRecord.status as any,

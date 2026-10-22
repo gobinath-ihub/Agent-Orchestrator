@@ -1,7 +1,8 @@
-import { LLMPlanOutput, LLMProvider } from "./interface";
+import { LLMPlanOutput, LLMProvider, LLMRequestOptions } from "./interface";
 import { randomUUID } from "crypto";
 import { OrchestrationError } from "../../core/orchestrator/errors";
 import Anthropic from "@anthropic-ai/sdk";
+import { tokenTracker } from "../../core/tokens";
 
 export class ClaudeProvider implements LLMProvider {
   name = "claude";
@@ -10,7 +11,7 @@ export class ClaudeProvider implements LLMProvider {
     return !!process.env.ANTHROPIC_API_KEY;
   }
 
-  async analyzeGoal(prompt: string, apiKeyOverride?: string): Promise<LLMPlanOutput> {
+  async analyzeGoal(prompt: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<LLMPlanOutput> {
     const apiKey = apiKeyOverride || process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {
       throw new Error("ANTHROPIC_API_KEY is missing. Please configure it in the environment variables.");
@@ -28,6 +29,20 @@ export class ClaudeProvider implements LLMProvider {
         temperature: 0.2,
         messages: [{ role: "user", content: prompt + "\n\nCRITICAL: You must output ONLY a valid JSON object matching the requested schema. Do not output markdown code blocks. Do not add any text before or after the JSON." }]
       });
+
+      if (response.usage) {
+        await tokenTracker.recordTokenUsage({
+          projectId: options?.projectId,
+          goalId: options?.goalId,
+          agentId: options?.agentId,
+          provider: "claude",
+          model: model,
+          operation: options?.operation || "CEO_GOAL_ANALYSIS",
+          promptTokens: response.usage.input_tokens || 0,
+          completionTokens: response.usage.output_tokens || 0,
+          totalTokens: (response.usage.input_tokens || 0) + (response.usage.output_tokens || 0)
+        });
+      }
 
       const content = response.content[0].type === 'text' ? response.content[0].text : "";
       
@@ -62,7 +77,7 @@ export class ClaudeProvider implements LLMProvider {
     }
   }
 
-  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string): Promise<string> {
+  async generateResponse(systemPrompt: string, userMessage: string, apiKeyOverride?: string, options?: LLMRequestOptions): Promise<string> {
     const apiKey = apiKeyOverride || process.env.ANTHROPIC_API_KEY;
     if (!apiKey) {
       throw new Error("ANTHROPIC_API_KEY is missing.");
@@ -79,6 +94,20 @@ export class ClaudeProvider implements LLMProvider {
         system: systemPrompt,
         messages: [{ role: "user", content: userMessage }]
       });
+
+      if (response.usage) {
+        await tokenTracker.recordTokenUsage({
+          projectId: options?.projectId,
+          taskId: options?.taskId,
+          agentId: options?.agentId,
+          provider: "claude",
+          model: model,
+          operation: options?.operation || "AGENT_CHAT",
+          promptTokens: response.usage.input_tokens || 0,
+          completionTokens: response.usage.output_tokens || 0,
+          totalTokens: (response.usage.input_tokens || 0) + (response.usage.output_tokens || 0)
+        });
+      }
 
       return response.content[0].type === 'text' ? response.content[0].text : "";
     } catch (e: any) {

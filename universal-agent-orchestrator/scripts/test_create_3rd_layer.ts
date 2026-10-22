@@ -9,7 +9,7 @@ async function testCreate3rdLayer() {
   await mongoose.connect(MONGODB_URI);
   console.log('[Test] Connected to DB.');
 
-  const db = mongoose.connection.db;
+  const db = mongoose.connection.db!;
   const agentsCol = db.collection('agents');
 
   // Find the CPO agent

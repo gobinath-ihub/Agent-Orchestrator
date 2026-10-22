@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import ProjectSetup from './ProjectSetup';
 import MissionSetup from './MissionSetup';
 import GoalSetup from './GoalSetup';

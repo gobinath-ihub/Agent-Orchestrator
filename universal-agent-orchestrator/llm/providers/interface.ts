@@ -40,10 +40,18 @@ export interface LLMSubPlanOutput {
   }[];
 }
 
+export interface LLMRequestOptions {
+  projectId?: string;
+  goalId?: string;
+  taskId?: string;
+  agentId?: string;
+  operation?: string;
+}
+
 export interface LLMProvider {
   name: string;
   isConfigured(): boolean;
-  analyzeGoal(prompt: string, apiKey?: string): Promise<LLMPlanOutput>;
-  analyzeSubTasks?(prompt: string, apiKey?: string): Promise<LLMSubPlanOutput>;
-  generateResponse?(systemPrompt: string, message: string, apiKey?: string): Promise<string>;
+  analyzeGoal(prompt: string, apiKey?: string, options?: LLMRequestOptions): Promise<LLMPlanOutput>;
+  analyzeSubTasks?(prompt: string, apiKey?: string, options?: LLMRequestOptions): Promise<LLMSubPlanOutput>;
+  generateResponse?(systemPrompt: string, message: string, apiKey?: string, options?: LLMRequestOptions): Promise<string>;
 }

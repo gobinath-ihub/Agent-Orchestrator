@@ -7,7 +7,8 @@ export type ErrorCode =
   | "ORCHESTRATION_TIMEOUT"
   | "ORCHESTRATION_FAILED"
   | "INTERNAL_SERVER_ERROR"
-  | "CONCURRENT_ORCHESTRATION";
+  | "CONCURRENT_ORCHESTRATION"
+  | "ORCHESTRATION_LOCKED";
 
 export class OrchestrationError extends Error {
   public code: ErrorCode;

@@ -9,63 +9,13 @@ import { capabilityRegistry } from './registry/capabilities';
 import { llmFactory } from './llm';
 import { ProjectModel, MissionModel, TaskModel, GoalModel } from './storage/schema';
 import { OrchestrationError } from './core/orchestrator/errors';
+import { tokenTracker } from './core/tokens';
 
 const app = express();
-const port = process.env.PORT || 3000;
+const port = 3000;
 
-// Strict CORS allowlist to prevent arbitrary origin reflection (CWE-942 / RT-CORS-001)
-const ALLOWED_ORIGINS = [
-  'http://localhost:5173',
-  'http://127.0.0.1:5173',
-  'http://localhost:3000',
-  'http://127.0.0.1:3000',
-  'http://localhost:8000',
-  'http://127.0.0.1:8000'
-];
-
-// Custom CORS middleware: never reflect arbitrary origins, disallow credentials on public endpoints
-app.use((req, res, next) => {
-  const origin = req.headers.origin as string | undefined;
-  const isPublicStatus = req.path === '/api/status' || req.path === '/api/status/';
-
-  // Allow only explicit whitelist origins; never reflect arbitrary/attacker origins
-  if (origin && ALLOWED_ORIGINS.includes(origin)) {
-    res.setHeader('Access-Control-Allow-Origin', origin);
-    // Explicitly disallow credentials on public endpoints
-    if (!isPublicStatus) {
-      res.setHeader('Access-Control-Allow-Credentials', 'true');
-    } else {
-      res.setHeader('Access-Control-Allow-Credentials', 'false');
-    }
-  } else if (!origin) {
-    // Non-browser / server-to-server request
-    if (isPublicStatus) {
-      res.setHeader('Access-Control-Allow-Credentials', 'false');
-    }
-  }
-
-  res.setHeader('Vary', 'Origin');
-  res.setHeader('Access-Control-Allow-Methods', 'DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT');
-  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
-  res.setHeader('Access-Control-Max-Age', '600');
-
-  if (req.method === 'OPTIONS') {
-    return res.status(204).end();
-  }
-  next();
-});
-
+app.use(cors());
 app.use(express.json());
-
-// Public status endpoint
-app.get('/api/status', (req, res) => {
-  res.setHeader('Access-Control-Allow-Credentials', 'false');
-  res.json({
-    status: 'healthy',
-    uptime: process.uptime(),
-    timestamp: new Date().toISOString()
-  });
-});
 
 // Initialize DB
 initDb();
@@ -108,6 +58,8 @@ async function migrateExistingProjects() {
         }
       }
     }
+    // Initialize real token tracking baseline for projects
+    await tokenTracker.backfillHistoricalTokensIfEmpty();
   } catch (err) {
     console.error("Failed to migrate existing projects:", err);
   }
@@ -149,6 +101,25 @@ app.delete('/api/projects/:id', async (req, res) => {
   try {
     await api.deleteProject(req.params.id);
     res.json({ success: true });
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+// Real-time Token Tracking
+app.get('/api/projects/:id/tokens', async (req, res) => {
+  try {
+    const stats = await tokenTracker.getProjectTokenStats(req.params.id);
+    res.json(stats);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
+app.get('/api/tokens/all', async (req, res) => {
+  try {
+    const allStats = await tokenTracker.getAllProjectsTokenStats();
+    res.json(allStats);
   } catch (error: any) {
     res.status(500).json({ error: error.message });
   }
@@ -431,7 +402,12 @@ ${recentHistory}`;
         throw new Error("Provider does not support chat generation");
       }
       
-      const reply = await provider.generateResponse(systemPrompt, message, apiKey);
+      const reply = await provider.generateResponse(systemPrompt, message, apiKey, {
+        projectId: agent.projectId || undefined,
+        taskId,
+        agentId: agent.id,
+        operation: "AGENT_CHAT"
+      });
       
       // Persist agent reply
       await api.createMessage({
@@ -480,19 +456,3 @@ const server = app.listen(port, () => {
 });
 server.keepAliveTimeout = 300000;
 server.headersTimeout = 305000;
-
-// Dual listener: Also listen on port 8000 if primary port differs (for DAST / CI probe compatibility)
-if (Number(port) !== 8000) {
-  try {
-    const secondaryServer = app.listen(8000, () => {
-      console.log(`Orchestrator API secondary listener on http://localhost:8000`);
-    });
-    secondaryServer.on('error', (err: any) => {
-      if (err.code !== 'EADDRINUSE') {
-        console.error('Secondary listener error on port 8000:', err.message);
-      }
-    });
-  } catch {
-    // Ignore if port 8000 is occupied
-  }
-}

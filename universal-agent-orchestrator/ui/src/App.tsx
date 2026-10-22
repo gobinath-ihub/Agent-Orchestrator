@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React from 'react';
 import { BrowserRouter, Routes, Route, Link, useLocation } from 'react-router-dom';
 import { Activity, LayoutDashboard, Network, Users } from 'lucide-react';
 import Dashboard from './pages/Dashboard';
@@ -10,18 +10,9 @@ import TaskWorkspace from './pages/TaskWorkspace';
 import OnboardingFlow from './pages/onboarding/OnboardingFlow';
 import { OnboardingProvider, useOnboarding } from './context/OnboardingContext';
 import ProjectSelector from './components/ProjectSelector';
-import { apiClient } from './services/api';
 
 function Layout({ children, onNewProject }: { children: React.ReactNode, onNewProject: () => void }) {
   const location = useLocation();
-  const { project } = useOnboarding();
-  const [agents, setAgents] = useState<any[]>([]);
-
-  useEffect(() => {
-    if (project?.id) {
-      apiClient.getAgents(project.id).then(setAgents).catch(console.error);
-    }
-  }, [project?.id]);
 
   const links = [
     { to: '/', label: 'Dashboard', icon: LayoutDashboard },

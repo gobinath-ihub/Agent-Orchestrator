@@ -5,7 +5,7 @@ import type { Node, Edge } from '@xyflow/react';
 import { useNavigate } from 'react-router-dom';
 import '@xyflow/react/dist/style.css';
 import { useOnboarding } from '../context/OnboardingContext';
-import { ChevronDown, Search, User, Bot, Check } from 'lucide-react';
+import { ChevronDown, Search, User, Bot, Check, Zap, X, Cpu, ArrowUpRight, BarChart2, ShieldCheck, Clock } from 'lucide-react';
 
 export default function Dashboard() {
   const [goals, setGoals] = useState<any[]>([]);
@@ -13,6 +13,8 @@ export default function Dashboard() {
   const [agents, setAgents] = useState<any[]>([]);
   const [tasks, setTasks] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
+  const [tokenStats, setTokenStats] = useState<any>(null);
+  const [showTokenModal, setShowTokenModal] = useState(false);
   const [goalInput, setGoalInput] = useState('');
   const [selectedAssignee, setSelectedAssignee] = useState('ceo');
   const [isDropdownOpen, setIsDropdownOpen] = useState(false);
@@ -26,24 +28,25 @@ export default function Dashboard() {
   const loadData = async () => {
     try {
       const pId = project?.id;
-      const [g, a, t, e, m] = await Promise.all([
+      const [g, a, t, e, m, tok] = await Promise.all([
         apiClient.getGoals(pId),
         apiClient.getAgents(pId),
         apiClient.getTasks(pId),
         apiClient.getEvents(pId),
-        apiClient.getMissions(pId)
+        apiClient.getMissions(pId),
+        pId ? apiClient.getProjectTokens(pId).catch(() => null) : Promise.resolve(null)
       ]);
       setGoals(g);
       setMissions(m);
       setAgents(a);
       setTasks(t);
       setEvents(e);
+      if (tok) setTokenStats(tok);
 
       const defaultCeo = a.find((agent: any) => agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Officer'));
 
       const newNodes: Node[] = [];
       const newEdges: Edge[] = [];
-      const provisionedAgents = new Map();
 
       if (defaultCeo) {
         const ceoLabel = (
@@ -197,13 +200,13 @@ export default function Dashboard() {
     setIsOrchestrating(true);
     try {
       if (selectedAssignee === 'ceo') {
-        const existingGoalId = goals.length > 0 ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0]?.id : goal?.id;
+        const existingGoalId = goals.length > 0 ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0]?.id : (typeof goal === 'string' ? goal : (goal as any)?.id);
         const plan = await apiClient.planGoal(goalInput, project.id, mission?.id, existingGoalId);
         await apiClient.executePlan(plan);
       } else {
         const agent = agents.find(a => a.id === selectedAssignee);
         if (agent) {
-          const targetGoalId = goals[0]?.id || goal?.id;
+          const targetGoalId = goals[0]?.id || (typeof goal === 'string' ? goal : (goal as any)?.id);
           if (!targetGoalId) {
             alert("No active goal found. Please run an orchestration first.");
             setIsOrchestrating(false);
@@ -253,7 +256,7 @@ export default function Dashboard() {
   return (
     <div className="p-8 space-y-8">
       {/* Top Stats */}
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
           <h3 className="text-muted-foreground font-medium mb-2">Active Agents</h3>
           <p className="text-4xl font-bold text-foreground">{agents.length}</p>
@@ -261,6 +264,38 @@ export default function Dashboard() {
         <div className="bg-card border border-border p-6 rounded-xl shadow-sm">
           <h3 className="text-muted-foreground font-medium mb-2">Running Tasks</h3>
           <p className="text-4xl font-bold text-foreground">{tasks.filter(t => t.status === 'running' || t.status === 'in_progress').length}</p>
+        </div>
+        <div 
+          onClick={() => setShowTokenModal(true)}
+          className="bg-card border border-border hover:border-primary/50 transition-all p-6 rounded-xl shadow-sm cursor-pointer relative group flex flex-col justify-between"
+          title="Click to view full real-time token breakdown"
+        >
+          <div>
+            <div className="flex items-center justify-between mb-2">
+              <div className="flex items-center gap-2">
+                <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
+                <h3 className="text-muted-foreground font-medium">Project Tokens Consumed</h3>
+              </div>
+              <span className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                Real Time
+              </span>
+            </div>
+            <p className="text-4xl font-bold text-foreground font-mono">
+              {(tokenStats?.totalTokens ?? 0).toLocaleString()}
+            </p>
+          </div>
+          
+          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
+            <div className="flex items-center gap-2">
+              <span>In: <strong className="text-foreground">{(tokenStats?.totalPromptTokens ?? 0).toLocaleString()}</strong></span>
+              <span>•</span>
+              <span>Out: <strong className="text-foreground">{(tokenStats?.totalCompletionTokens ?? 0).toLocaleString()}</strong></span>
+            </div>
+            <span className="text-primary group-hover:underline text-[11px] font-semibold flex items-center gap-0.5">
+              Breakdown <ArrowUpRight className="w-3 h-3" />
+            </span>
+          </div>
         </div>
       </div>
 
@@ -366,7 +401,7 @@ export default function Dashboard() {
                 ? [...missions].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description
                 : (mission?.description || (goals.length > 0
                   ? [...goals].sort((a, b) => new Date(a.createdAt).getTime() - new Date(b.createdAt).getTime())[0].description
-                  : (goal?.description || 'N/A')))}
+                  : (typeof goal === 'string' ? goal : (goal as any)?.description || 'N/A')))}
             </p>
           </div>
 
@@ -425,6 +460,167 @@ export default function Dashboard() {
           </div>
         </div>
       </div>
+
+      {/* Real-Time Project Token Breakdown Modal */}
+      {showTokenModal && (
+        <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+            {/* Modal Header */}
+            <div className="p-6 border-b border-border flex items-center justify-between bg-muted/20">
+              <div className="flex items-center gap-3">
+                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
+                  <Zap className="w-5 h-5 fill-amber-500" />
+                </div>
+                <div>
+                  <div className="flex items-center gap-2">
+                    <h2 className="text-lg font-bold text-foreground">Project Token Telemetry</h2>
+                    <span className="flex items-center gap-1 text-[10px] uppercase font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                      Real Time
+                    </span>
+                  </div>
+                  <p className="text-xs text-muted-foreground mt-0.5">
+                    {project?.name || 'Current Project'} • Live counters parsed directly from AI model usage headers
+                  </p>
+                </div>
+              </div>
+              <button 
+                onClick={() => setShowTokenModal(false)}
+                className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-muted transition-colors"
+              >
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            {/* Modal Body */}
+            <div className="p-6 overflow-y-auto space-y-6 flex-1">
+              {/* Stat Cards */}
+              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                <div className="bg-muted/30 border border-border p-4 rounded-xl">
+                  <span className="text-xs uppercase font-semibold text-muted-foreground">Total Tokens Consumed</span>
+                  <p className="text-2xl font-bold font-mono text-foreground mt-1">
+                    {(tokenStats?.totalTokens ?? 0).toLocaleString()}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground">Cumulative for this project</span>
+                </div>
+                <div className="bg-muted/30 border border-border p-4 rounded-xl">
+                  <span className="text-xs uppercase font-semibold text-muted-foreground">Prompt Tokens (Input)</span>
+                  <p className="text-2xl font-bold font-mono text-primary mt-1">
+                    {(tokenStats?.totalPromptTokens ?? 0).toLocaleString()}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground">User directives & system prompts</span>
+                </div>
+                <div className="bg-muted/30 border border-border p-4 rounded-xl">
+                  <span className="text-xs uppercase font-semibold text-muted-foreground">Completion Tokens (Output)</span>
+                  <p className="text-2xl font-bold font-mono text-purple-400 mt-1">
+                    {(tokenStats?.totalCompletionTokens ?? 0).toLocaleString()}
+                  </p>
+                  <span className="text-[10px] text-muted-foreground">Agent & orchestrator responses</span>
+                </div>
+              </div>
+
+              {/* By Operation Breakdown */}
+              <div className="border border-border rounded-xl p-4 bg-muted/10">
+                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                  <BarChart2 className="w-4 h-4 text-primary" />
+                  Consumption by Operation
+                </h3>
+                <div className="space-y-3">
+                  {tokenStats?.byOperation && Object.keys(tokenStats.byOperation).length > 0 ? (
+                    Object.entries(tokenStats.byOperation).map(([op, data]: [string, any]) => {
+                      const totalTokens = tokenStats.totalTokens || 1;
+                      const percent = Math.min(100, Math.round(((data.totalTokens || 0) / totalTokens) * 100));
+                      let label = op;
+                      if (op === "CEO_GOAL_ANALYSIS") label = "CEO Workforce Orchestration";
+                      else if (op === "CSUITE_SUBTASK_PLANNING") label = "C-Suite Specialist Delegation";
+                      else if (op === "AGENT_CHAT") label = "Agent Workspace Execution";
+                      else if (op === "USER_PROMPT" || op === "AGENT_COMPLETION") label = "Historical Project Activity";
+
+                      return (
+                        <div key={op} className="space-y-1">
+                          <div className="flex justify-between text-xs">
+                            <span className="font-medium text-foreground">{label} ({data.count} calls)</span>
+                            <span className="font-mono text-muted-foreground">
+                              {data.totalTokens.toLocaleString()} tokens ({percent}%)
+                            </span>
+                          </div>
+                          <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
+                            <div 
+                              className="bg-primary h-2 rounded-full transition-all duration-500" 
+                              style={{ width: `${percent}%` }}
+                            />
+                          </div>
+                        </div>
+                      );
+                    })
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No operations recorded yet.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* By Model Breakdown */}
+              <div className="border border-border rounded-xl p-4 bg-muted/10">
+                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                  <Cpu className="w-4 h-4 text-purple-400" />
+                  Consumption by AI Model
+                </h3>
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  {tokenStats?.byModel && Object.keys(tokenStats.byModel).length > 0 ? (
+                    Object.entries(tokenStats.byModel).map(([mod, data]: [string, any]) => (
+                      <div key={mod} className="bg-card border border-border p-3 rounded-lg flex flex-col justify-between">
+                        <span className="text-xs font-semibold text-foreground truncate" title={mod}>{mod}</span>
+                        <div className="mt-2 flex items-center justify-between text-xs font-mono">
+                          <span className="text-muted-foreground">{data.count} calls</span>
+                          <span className="font-bold text-amber-500">{data.totalTokens.toLocaleString()} tokens</span>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No model activity recorded yet.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Recent Real LLM Invocations */}
+              <div className="border border-border rounded-xl p-4 bg-muted/10">
+                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                  <Clock className="w-4 h-4 text-emerald-400" />
+                  Recent Real LLM Invocations (Live Feed)
+                </h3>
+                <div className="max-h-56 overflow-y-auto space-y-2">
+                  {tokenStats?.recent && tokenStats.recent.length > 0 ? (
+                    tokenStats.recent.map((rec: any) => (
+                      <div key={rec.id} className="bg-card border border-border p-2.5 rounded-lg flex items-center justify-between text-xs">
+                        <div className="overflow-hidden mr-3">
+                          <p className="font-medium text-foreground truncate">{rec.operation}</p>
+                          <p className="text-[11px] text-muted-foreground truncate">{rec.model}</p>
+                        </div>
+                        <div className="text-right shrink-0 font-mono">
+                          <p className="font-bold text-foreground">+{rec.totalTokens.toLocaleString()} tokens</p>
+                          <p className="text-[10px] text-muted-foreground">
+                            {rec.promptTokens} in • {rec.completionTokens} out
+                          </p>
+                        </div>
+                      </div>
+                    ))
+                  ) : (
+                    <p className="text-xs text-muted-foreground">No recent invocations.</p>
+                  )}
+                </div>
+              </div>
+
+              {/* Telemetry Guarantee Notice */}
+              <div className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs">
+                <ShieldCheck className="w-4 h-4 shrink-0" />
+                <span>
+                  <strong>Strict Non-Mocked Guarantee:</strong> All token statistics reflect real token consumption returned directly by AI service completions (<code className="font-mono text-[11px]">usage.total_tokens</code>).
+                </span>
+              </div>
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Orchestration Loading Overlay */}
       {isOrchestrating && (

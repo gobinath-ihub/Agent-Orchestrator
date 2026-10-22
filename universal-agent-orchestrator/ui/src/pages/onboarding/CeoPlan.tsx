@@ -1,7 +1,7 @@
-import React, { useState } from 'react';
+import { useState } from 'react';
 import { useOnboarding } from '../../context/OnboardingContext';
 import { apiClient } from '../../services/api';
-import { Users, Network, CheckCircle, Briefcase, UserPlus, Fingerprint } from 'lucide-react';
+import { CheckCircle, UserPlus } from 'lucide-react';
 
 export default function CeoPlan({ onNext }: { onNext: () => void }) {
   const { plan } = useOnboarding();
@@ -43,7 +43,7 @@ export default function CeoPlan({ onNext }: { onNext: () => void }) {
           <section>
             <h2 className="text-lg font-semibold flex items-center mb-4"><UserPlus className="w-5 h-5 mr-2 text-primary" /> Selected C-Suite Executives</h2>
             <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
-              {plan.agents?.map(agent => (
+              {(plan.agents || []).map((agent: any) => (
                 <div key={agent.name} className="bg-muted/30 border border-border p-4 rounded-lg flex flex-col">
                   <span className="font-bold text-primary text-xl">{agent.name}</span>
                   <span className="text-sm font-medium text-foreground mt-1">{agent.role}</span>

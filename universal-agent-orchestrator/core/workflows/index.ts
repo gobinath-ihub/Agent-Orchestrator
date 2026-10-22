@@ -9,6 +9,8 @@ export interface WorkflowTemplate {
   projectId?: string;
   goalId: string;
   tasks: (Omit<CreateTaskOptions, "goalId" | "workflowId" | "dependencies"> & { id: string; dependencies?: string[]; assigneeAgentId?: string })[];
+  agents?: any[];
+  requiredCapabilities?: string[];
 }
 
 export class WorkflowEngine {
