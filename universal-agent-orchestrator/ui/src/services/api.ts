@@ -44,5 +44,6 @@ export const apiClient = {
   // Real-time Token Tracking
   getProjectTokens: (projectId: string) => axios.get(`${API_BASE}/projects/${projectId}/tokens`).then(res => res.data),
   getAllProjectsTokens: () => axios.get(`${API_BASE}/tokens/all`).then(res => res.data),
+  getSystemTokens: () => axios.get(`${API_BASE}/tokens/system`).then(res => res.data),
 };
 

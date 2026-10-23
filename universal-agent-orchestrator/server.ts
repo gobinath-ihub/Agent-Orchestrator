@@ -125,6 +125,15 @@ app.get('/api/tokens/all', async (req, res) => {
   }
 });
 
+app.get('/api/tokens/system', async (req, res) => {
+  try {
+    const sysStats = await tokenTracker.getSystemWideTokenStats();
+    res.json(sysStats);
+  } catch (error: any) {
+    res.status(500).json({ error: error.message });
+  }
+});
+
 // Missions
 app.get('/api/missions', async (req, res) => {
   try {

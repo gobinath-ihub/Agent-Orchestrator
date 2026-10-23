@@ -43,7 +43,7 @@ const data = {
     { role: "CDO", name: "Chief Data Officer", capabilities: ["Healthcare data governance", "FHIR data modeling & terminology services (SNOMED, LOINC, RxNorm)", "MLOps/feature store architecture", "Data lineage & quality observability", "Synthetic data & de-identification"] }
   ],
   "Autonomous Enterprise IT Incident Resolution Platform": [
-    { role: "CTO", name: "Chief Technology Officer", capabilities: ["Distributed systems architecture", "AI/ML model serving & reasoning", "API gateway & integration patterns", "Cloud-native infrastructure (K8s, serverless)", "Observability & telemetry"] },
+    { role: "CTO", name: "Chief Technology Officer", capabilities: ["Distributed systems architecture", "AI/ML model serving & reasoning", "API gateway & integration patterns", "Cloud-native infrastructure (K8s, serverless)", "Observability & Consumption"] },
     { role: "CISO", name: "Chief Information Security Officer", capabilities: ["Zero Trust architecture", "Policy-as-code (OPA/Rego)", "Audit logging & tamper-proof storage", "Compliance frameworks (SOC 2, ISO 27001)", "Secure software supply chain"] },
     { role: "CPO", name: "Chief Product Officer", capabilities: ["ITSM/ITIL incident management", "Product design for operator tooling", "Knowledge management systems", "UX for high-stakes automation", "Stakeholder alignment"] },
     { role: "COO", name: "Chief Operating Officer", capabilities: ["Site reliability engineering", "Incident response operations", "SLA/SLO design", "Change management", "Production readiness"] },
@@ -81,17 +81,17 @@ const data = {
 
 mongoose.connect('mongodb://localhost:27017/orchestrator').then(async () => {
   const db = mongoose.connection.db;
-  
+
   const projects = await db.collection('projects').find().toArray();
   let totalRestored = 0;
 
   for (const proj of projects) {
     if (data[proj.name]) {
       console.log(`Restoring exact custom agents for: ${proj.name}`);
-      
+
       const ceo = await db.collection('agents').findOne({ projectId: proj.id, name: 'CEO' });
       const parentId = ceo ? ceo.id : 'ceo';
-      
+
       // Delete any existing non-CEO agents to ensure a clean restore
       await db.collection('agents').deleteMany({ projectId: proj.id, name: { $ne: 'CEO' } });
 
@@ -115,7 +115,7 @@ mongoose.connect('mongodb://localhost:27017/orchestrator').then(async () => {
       }
     }
   }
-  
+
   console.log(`Successfully restored ${totalRestored} exact custom agents across ${Object.keys(data).length} projects.`);
   process.exit(0);
 }).catch(console.error);

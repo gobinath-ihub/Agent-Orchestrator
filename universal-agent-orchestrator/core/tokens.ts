@@ -205,6 +205,63 @@ export class TokenTracker {
     return result;
   }
 
+  async getSystemWideTokenStats(): Promise<any> {
+    const allProjects = await ProjectModel.find().lean();
+    let totalTokens = 0;
+    let totalPromptTokens = 0;
+    let totalCompletionTokens = 0;
+
+    for (const p of allProjects) {
+      totalTokens += p.totalTokens || 0;
+      totalPromptTokens += p.totalPromptTokens || 0;
+      totalCompletionTokens += p.totalCompletionTokens || 0;
+    }
+
+    const usages = await TokenUsageModel.find().sort({ createdAt: -1 }).limit(100).lean();
+
+    const byModel: Record<string, { totalTokens: number; promptTokens: number; completionTokens: number; count: number }> = {};
+    const byOperation: Record<string, { totalTokens: number; promptTokens: number; completionTokens: number; count: number }> = {};
+
+    for (const u of usages) {
+      const modelName = u.model || "unknown";
+      if (!byModel[modelName]) byModel[modelName] = { totalTokens: 0, promptTokens: 0, completionTokens: 0, count: 0 };
+      byModel[modelName].totalTokens += u.totalTokens || 0;
+      byModel[modelName].promptTokens += u.promptTokens || 0;
+      byModel[modelName].completionTokens += u.completionTokens || 0;
+      byModel[modelName].count += 1;
+
+      const opName = u.operation || "GENERAL";
+      if (!byOperation[opName]) byOperation[opName] = { totalTokens: 0, promptTokens: 0, completionTokens: 0, count: 0 };
+      byOperation[opName].totalTokens += u.totalTokens || 0;
+      byOperation[opName].promptTokens += u.promptTokens || 0;
+      byOperation[opName].completionTokens += u.completionTokens || 0;
+      byOperation[opName].count += 1;
+    }
+
+    const totalOperations = await TokenUsageModel.countDocuments();
+
+    return {
+      totalTokens,
+      totalPromptTokens,
+      totalCompletionTokens,
+      totalOperations,
+      totalProjects: allProjects.length,
+      byModel,
+      byOperation,
+      recent: usages.slice(0, 20).map(u => ({
+        id: u.id,
+        projectId: u.projectId,
+        model: u.model,
+        provider: u.provider,
+        operation: u.operation,
+        promptTokens: u.promptTokens,
+        completionTokens: u.completionTokens,
+        totalTokens: u.totalTokens,
+        createdAt: u.createdAt
+      }))
+    };
+  }
+
   async backfillHistoricalTokensIfEmpty(): Promise<void> {
     try {
       const existingTokensCount = await TokenUsageModel.countDocuments();

@@ -5,7 +5,8 @@ import type { Node, Edge } from '@xyflow/react';
 import { useNavigate } from 'react-router-dom';
 import '@xyflow/react/dist/style.css';
 import { useOnboarding } from '../context/OnboardingContext';
-import { ChevronDown, Search, User, Bot, Check, Zap, X, Cpu, ArrowUpRight, BarChart2, ShieldCheck, Clock } from 'lucide-react';
+import { ChevronDown, Search, User, Bot, Check, Zap, X, Cpu, ArrowUpRight, BarChart2, ShieldCheck, Clock, Layers } from 'lucide-react';
+import { formatTokenScale } from '../services/tokens';
 
 export default function Dashboard() {
   const [goals, setGoals] = useState<any[]>([]);
@@ -14,6 +15,8 @@ export default function Dashboard() {
   const [tasks, setTasks] = useState<any[]>([]);
   const [events, setEvents] = useState<any[]>([]);
   const [tokenStats, setTokenStats] = useState<any>(null);
+  const [systemStats, setSystemStats] = useState<any>(null);
+  const [activeTokenScope, setActiveTokenScope] = useState<'project' | 'system'>('project');
   const [showTokenModal, setShowTokenModal] = useState(false);
   const [goalInput, setGoalInput] = useState('');
   const [selectedAssignee, setSelectedAssignee] = useState('ceo');
@@ -28,13 +31,14 @@ export default function Dashboard() {
   const loadData = async () => {
     try {
       const pId = project?.id;
-      const [g, a, t, e, m, tok] = await Promise.all([
+      const [g, a, t, e, m, tok, sysTok] = await Promise.all([
         apiClient.getGoals(pId),
         apiClient.getAgents(pId),
         apiClient.getTasks(pId),
         apiClient.getEvents(pId),
         apiClient.getMissions(pId),
-        pId ? apiClient.getProjectTokens(pId).catch(() => null) : Promise.resolve(null)
+        pId ? apiClient.getProjectTokens(pId).catch(() => null) : Promise.resolve(null),
+        apiClient.getSystemTokens().catch(() => null)
       ]);
       setGoals(g);
       setMissions(m);
@@ -42,6 +46,7 @@ export default function Dashboard() {
       setTasks(t);
       setEvents(e);
       if (tok) setTokenStats(tok);
+      if (sysTok) setSystemStats(sysTok);
 
       const defaultCeo = a.find((agent: any) => agent.isDefault || (agent.name === 'CEO' && agent.role === 'Chief Executive Officer'));
 
@@ -75,15 +80,15 @@ export default function Dashboard() {
 
       // Build DAG for all agents in the project
       // Level 2: C-Suite (agents reporting directly to CEO, or fallback if no parent specified)
-      let level2Agents = a.filter((agent: any) => 
-        agent.id !== defaultCeo?.id && 
+      let level2Agents = a.filter((agent: any) =>
+        agent.id !== defaultCeo?.id &&
         (!agent.reportsTo || agent.reportsTo === defaultCeo?.id || agent.type === "CSUITE_AGENT" || agent.type === "orchestrator")
       );
-      
+
       // Level 3: Dynamic Agents (agents reporting to a C-Suite executive)
-      let level3Agents = a.filter((agent: any) => 
-        agent.id !== defaultCeo?.id && 
-        agent.reportsTo && 
+      let level3Agents = a.filter((agent: any) =>
+        agent.id !== defaultCeo?.id &&
+        agent.reportsTo &&
         agent.reportsTo !== defaultCeo?.id &&
         level2Agents.some((l2: any) => l2.id === agent.reportsTo)
       );
@@ -91,7 +96,7 @@ export default function Dashboard() {
       if (level2Agents.length > 0) {
         const spacingL3 = 260; // Spacing between specialists
         const subtreeMargin = 40; // Margin between different C-Suite subtrees
-        
+
         // Calculate the required width for each C-Suite subtree
         const subtreeWidths = level2Agents.map((exec: any) => {
           const mySubAgents = level3Agents.filter((sub: any) => sub.reportsTo === exec.id);
@@ -126,7 +131,7 @@ export default function Dashboard() {
             data: { label: execLabel },
             style: { padding: 0, border: 'none', background: 'transparent' }
           });
-          
+
           if (defaultCeo) {
             newEdges.push({
               id: `e-ceo-${exec.id}`,
@@ -165,7 +170,7 @@ export default function Dashboard() {
                 data: { label: subLabel },
                 style: { padding: 0, border: 'none', background: 'transparent' }
               });
-              
+
               newEdges.push({
                 id: `e-${exec.id}-${sub.id}`,
                 source: exec.id,
@@ -175,7 +180,7 @@ export default function Dashboard() {
               });
             });
           }
-          
+
           currentX += subtreeWidth;
         });
       }
@@ -232,12 +237,12 @@ export default function Dashboard() {
       const errData = err.response?.data?.error;
       const backendMessage = errData?.message || errData || err.message || "Unknown error occurred";
       const errorCode = errData?.code;
-      
+
       if (errorCode === "ORCHESTRATION_LOCKED" || backendMessage.includes("already in progress")) {
         // Just let the spinner keep going for the first request
         return;
       }
-      
+
       alert("Failed to assign task: " + backendMessage);
       setIsOrchestrating(false);
     }
@@ -265,38 +270,54 @@ export default function Dashboard() {
           <h3 className="text-muted-foreground font-medium mb-2">Running Tasks</h3>
           <p className="text-4xl font-bold text-foreground">{tasks.filter(t => t.status === 'running' || t.status === 'in_progress').length}</p>
         </div>
-        <div 
-          onClick={() => setShowTokenModal(true)}
-          className="bg-card border border-border hover:border-primary/50 transition-all p-6 rounded-xl shadow-sm cursor-pointer relative group flex flex-col justify-between"
-          title="Click to view full real-time token breakdown"
-        >
-          <div>
-            <div className="flex items-center justify-between mb-2">
-              <div className="flex items-center gap-2">
-                <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
-                <h3 className="text-muted-foreground font-medium">Project Tokens Consumed</h3>
+        {(() => {
+          const projScale = formatTokenScale(tokenStats?.totalTokens ?? 0);
+          const promptScale = formatTokenScale(tokenStats?.totalPromptTokens ?? 0);
+          const compScale = formatTokenScale(tokenStats?.totalCompletionTokens ?? 0);
+
+          return (
+            <div
+              onClick={() => { setActiveTokenScope('project'); setShowTokenModal(true); }}
+              className="bg-card border border-border hover:border-primary/50 transition-all p-6 rounded-xl shadow-sm cursor-pointer relative group flex flex-col justify-between"
+              title="Click to view full real-time token breakdown and scale details"
+            >
+              <div>
+                <div className="flex items-center justify-between mb-2">
+                  <div className="flex items-center gap-2">
+                    <Zap className="w-4 h-4 text-amber-500 fill-amber-500" />
+                    <h3 className="text-muted-foreground font-medium">Project Tokens Consumed</h3>
+                  </div>
+                  <span className={`flex items-center gap-1.5 text-[10px] uppercase font-bold px-2 py-0.5 rounded-full border ${projScale.badgeClass}`}>
+                    <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                    {projScale.scaleTier}
+                  </span>
+                </div>
+                
+                <div className="flex items-baseline gap-2">
+                  <p className="text-4xl font-bold text-foreground font-mono">
+                    {projScale.compact}
+                  </p>
+                  <span className="text-sm font-mono text-muted-foreground">
+                    ({projScale.exact} tokens)
+                  </span>
+                </div>
               </div>
-              <span className="flex items-center gap-1.5 text-[10px] uppercase font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                Real Time
-              </span>
+
+              <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
+                <div className="flex items-center gap-2">
+                  <span>In: <strong className="text-foreground">{promptScale.compact}</strong></span>
+                  <span>•</span>
+                  <span>Out: <strong className="text-foreground">{compScale.compact}</strong></span>
+                  <span>•</span>
+                  <span className="text-emerald-500 font-semibold">{projScale.costEst}</span>
+                </div>
+                <span className="text-primary group-hover:underline text-[11px] font-semibold flex items-center gap-0.5">
+                  Breakdown <ArrowUpRight className="w-3 h-3" />
+                </span>
+              </div>
             </div>
-            <p className="text-4xl font-bold text-foreground font-mono">
-              {(tokenStats?.totalTokens ?? 0).toLocaleString()}
-            </p>
-          </div>
-          
-          <div className="mt-4 pt-3 border-t border-border flex items-center justify-between text-xs text-muted-foreground">
-            <div className="flex items-center gap-2">
-              <span>In: <strong className="text-foreground">{(tokenStats?.totalPromptTokens ?? 0).toLocaleString()}</strong></span>
-              <span>•</span>
-              <span>Out: <strong className="text-foreground">{(tokenStats?.totalCompletionTokens ?? 0).toLocaleString()}</strong></span>
-            </div>
-            <span className="text-primary group-hover:underline text-[11px] font-semibold flex items-center gap-0.5">
-              Breakdown <ArrowUpRight className="w-3 h-3" />
-            </span>
-          </div>
-        </div>
+          );
+        })()}
       </div>
 
       {/* Task Assignment Form */}
@@ -464,160 +485,316 @@ export default function Dashboard() {
       {/* Real-Time Project Token Breakdown Modal */}
       {showTokenModal && (
         <div className="fixed inset-0 bg-background/80 backdrop-blur-sm z-50 flex items-center justify-center p-4">
-          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-3xl w-full max-h-[85vh] flex flex-col overflow-hidden">
+          <div className="bg-card border border-border rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col overflow-hidden">
             {/* Modal Header */}
-            <div className="p-6 border-b border-border flex items-center justify-between bg-muted/20">
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
-                  <Zap className="w-5 h-5 fill-amber-500" />
-                </div>
-                <div>
-                  <div className="flex items-center gap-2">
-                    <h2 className="text-lg font-bold text-foreground">Project Token Telemetry</h2>
-                    <span className="flex items-center gap-1 text-[10px] uppercase font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
-                      <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-                      Real Time
-                    </span>
+            <div className="p-6 border-b border-border bg-muted/20">
+              <div className="flex items-center justify-between">
+                <div className="flex items-center gap-3">
+                  <div className="w-10 h-10 rounded-xl bg-amber-500/10 border border-amber-500/20 flex items-center justify-center text-amber-500">
+                    <Zap className="w-5 h-5 fill-amber-500" />
                   </div>
-                  <p className="text-xs text-muted-foreground mt-0.5">
-                    {project?.name || 'Current Project'} • Live counters parsed directly from AI model usage headers
-                  </p>
+                  <div>
+                    <div className="flex items-center gap-2">
+                      <h2 className="text-lg font-bold text-foreground">Token Consumption Telemetry</h2>
+                      <span className="flex items-center gap-1 text-[10px] uppercase font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
+                        <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
+                        Real Time
+                      </span>
+                    </div>
+                    <p className="text-xs text-muted-foreground mt-0.5">
+                      Live counters parsed directly from AI model completion headers • Strict Non-Mocked
+                    </p>
+                  </div>
                 </div>
+                <button
+                  onClick={() => setShowTokenModal(false)}
+                  className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-muted transition-colors"
+                >
+                  <X className="w-5 h-5" />
+                </button>
               </div>
-              <button 
-                onClick={() => setShowTokenModal(false)}
-                className="text-muted-foreground hover:text-foreground p-1.5 rounded-lg hover:bg-muted transition-colors"
-              >
-                <X className="w-5 h-5" />
-              </button>
+
+              {/* Scope Switcher Tabs */}
+              <div className="flex items-center gap-2 mt-4 pt-4 border-t border-border/60">
+                <button
+                  onClick={() => setActiveTokenScope('project')}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    activeTokenScope === 'project'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  <span>Active Project ({project?.name || 'Current'})</span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                    activeTokenScope === 'project' ? 'bg-primary-foreground/20 text-white' : 'bg-background text-foreground'
+                  }`}>
+                    {formatTokenScale(tokenStats?.totalTokens ?? 0).compact}
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => setActiveTokenScope('system')}
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
+                    activeTokenScope === 'system'
+                      ? 'bg-primary text-primary-foreground shadow-sm'
+                      : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
+                  }`}
+                >
+                  <Layers className="w-3.5 h-3.5" />
+                  <span>Entire Platform (All Projects)</span>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
+                    activeTokenScope === 'system' ? 'bg-primary-foreground/20 text-white' : 'bg-background text-foreground'
+                  }`}>
+                    {formatTokenScale(systemStats?.totalTokens ?? 0).compact}
+                  </span>
+                </button>
+              </div>
             </div>
 
             {/* Modal Body */}
-            <div className="p-6 overflow-y-auto space-y-6 flex-1">
-              {/* Stat Cards */}
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
-                <div className="bg-muted/30 border border-border p-4 rounded-xl">
-                  <span className="text-xs uppercase font-semibold text-muted-foreground">Total Tokens Consumed</span>
-                  <p className="text-2xl font-bold font-mono text-foreground mt-1">
-                    {(tokenStats?.totalTokens ?? 0).toLocaleString()}
-                  </p>
-                  <span className="text-[10px] text-muted-foreground">Cumulative for this project</span>
-                </div>
-                <div className="bg-muted/30 border border-border p-4 rounded-xl">
-                  <span className="text-xs uppercase font-semibold text-muted-foreground">Prompt Tokens (Input)</span>
-                  <p className="text-2xl font-bold font-mono text-primary mt-1">
-                    {(tokenStats?.totalPromptTokens ?? 0).toLocaleString()}
-                  </p>
-                  <span className="text-[10px] text-muted-foreground">User directives & system prompts</span>
-                </div>
-                <div className="bg-muted/30 border border-border p-4 rounded-xl">
-                  <span className="text-xs uppercase font-semibold text-muted-foreground">Completion Tokens (Output)</span>
-                  <p className="text-2xl font-bold font-mono text-purple-400 mt-1">
-                    {(tokenStats?.totalCompletionTokens ?? 0).toLocaleString()}
-                  </p>
-                  <span className="text-[10px] text-muted-foreground">Agent & orchestrator responses</span>
-                </div>
-              </div>
+            {(() => {
+              const currentData = activeTokenScope === 'project' ? tokenStats : systemStats;
+              const totalTokens = currentData?.totalTokens ?? 0;
+              const promptTokens = currentData?.totalPromptTokens ?? 0;
+              const completionTokens = currentData?.totalCompletionTokens ?? 0;
 
-              {/* By Operation Breakdown */}
-              <div className="border border-border rounded-xl p-4 bg-muted/10">
-                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-                  <BarChart2 className="w-4 h-4 text-primary" />
-                  Consumption by Operation
-                </h3>
-                <div className="space-y-3">
-                  {tokenStats?.byOperation && Object.keys(tokenStats.byOperation).length > 0 ? (
-                    Object.entries(tokenStats.byOperation).map(([op, data]: [string, any]) => {
-                      const totalTokens = tokenStats.totalTokens || 1;
-                      const percent = Math.min(100, Math.round(((data.totalTokens || 0) / totalTokens) * 100));
-                      let label = op;
-                      if (op === "CEO_GOAL_ANALYSIS") label = "CEO Workforce Orchestration";
-                      else if (op === "CSUITE_SUBTASK_PLANNING") label = "C-Suite Specialist Delegation";
-                      else if (op === "AGENT_CHAT") label = "Agent Workspace Execution";
-                      else if (op === "USER_PROMPT" || op === "AGENT_COMPLETION") label = "Historical Project Activity";
+              const totalScale = formatTokenScale(totalTokens);
+              const promptScale = formatTokenScale(promptTokens);
+              const compScale = formatTokenScale(completionTokens);
 
-                      return (
-                        <div key={op} className="space-y-1">
-                          <div className="flex justify-between text-xs">
-                            <span className="font-medium text-foreground">{label} ({data.count} calls)</span>
-                            <span className="font-mono text-muted-foreground">
-                              {data.totalTokens.toLocaleString()} tokens ({percent}%)
-                            </span>
-                          </div>
-                          <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
-                            <div 
-                              className="bg-primary h-2 rounded-full transition-all duration-500" 
-                              style={{ width: `${percent}%` }}
-                            />
-                          </div>
-                        </div>
-                      );
-                    })
-                  ) : (
-                    <p className="text-xs text-muted-foreground">No operations recorded yet.</p>
-                  )}
-                </div>
-              </div>
+              const isMillion = totalTokens >= 1_000_000;
+              const isThousand = totalTokens >= 1_000 && !isMillion;
 
-              {/* By Model Breakdown */}
-              <div className="border border-border rounded-xl p-4 bg-muted/10">
-                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-                  <Cpu className="w-4 h-4 text-purple-400" />
-                  Consumption by AI Model
-                </h3>
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {tokenStats?.byModel && Object.keys(tokenStats.byModel).length > 0 ? (
-                    Object.entries(tokenStats.byModel).map(([mod, data]: [string, any]) => (
-                      <div key={mod} className="bg-card border border-border p-3 rounded-lg flex flex-col justify-between">
-                        <span className="text-xs font-semibold text-foreground truncate" title={mod}>{mod}</span>
-                        <div className="mt-2 flex items-center justify-between text-xs font-mono">
-                          <span className="text-muted-foreground">{data.count} calls</span>
-                          <span className="font-bold text-amber-500">{data.totalTokens.toLocaleString()} tokens</span>
-                        </div>
+              return (
+                <div className="p-6 overflow-y-auto space-y-6 flex-1">
+                  {/* Scale Level Indicator Banner */}
+                  <div className={`p-4 rounded-xl border flex items-center justify-between ${
+                    isMillion
+                      ? 'bg-amber-500/10 border-amber-500/30 text-amber-500'
+                      : isThousand
+                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                      : 'bg-blue-500/10 border-blue-500/30 text-blue-500'
+                  }`}>
+                    <div className="flex items-center gap-3">
+                      <div className="w-8 h-8 rounded-lg bg-background/80 flex items-center justify-center font-bold font-mono text-sm shadow-sm">
+                        {isMillion ? 'M' : isThousand ? 'K' : '#'}
                       </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-muted-foreground">No model activity recorded yet.</p>
-                  )}
-                </div>
-              </div>
-
-              {/* Recent Real LLM Invocations */}
-              <div className="border border-border rounded-xl p-4 bg-muted/10">
-                <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
-                  <Clock className="w-4 h-4 text-emerald-400" />
-                  Recent Real LLM Invocations (Live Feed)
-                </h3>
-                <div className="max-h-56 overflow-y-auto space-y-2">
-                  {tokenStats?.recent && tokenStats.recent.length > 0 ? (
-                    tokenStats.recent.map((rec: any) => (
-                      <div key={rec.id} className="bg-card border border-border p-2.5 rounded-lg flex items-center justify-between text-xs">
-                        <div className="overflow-hidden mr-3">
-                          <p className="font-medium text-foreground truncate">{rec.operation}</p>
-                          <p className="text-[11px] text-muted-foreground truncate">{rec.model}</p>
+                      <div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-bold text-sm">
+                            {isMillion ? 'Million Level Scale Active' : isThousand ? 'Thousands Level Scale Active (K-Scale)' : 'Units Level Scale Active'}
+                          </span>
+                          <span className="text-[10px] px-2 py-0.5 rounded-full font-mono bg-background/60 font-semibold">
+                            {totalScale.scaleTier}
+                          </span>
                         </div>
-                        <div className="text-right shrink-0 font-mono">
-                          <p className="font-bold text-foreground">+{rec.totalTokens.toLocaleString()} tokens</p>
-                          <p className="text-[10px] text-muted-foreground">
-                            {rec.promptTokens} in • {rec.completionTokens} out
-                          </p>
-                        </div>
+                        <p className="text-xs text-muted-foreground mt-0.5">
+                          {isMillion
+                            ? `This ${activeTokenScope === 'project' ? 'project' : 'system'} is in the Millions (${totalScale.compact}). High-throughput execution tier.`
+                            : isThousand
+                            ? `Currently consuming at the Thousands level (${totalScale.compact}). Will scale to Millions (M-Scale) automatically at 1,000,000 tokens.`
+                            : `Initial token tier (${totalScale.compact}). Displays exact count until 1,000 tokens are reached.`}
+                        </p>
                       </div>
-                    ))
-                  ) : (
-                    <p className="text-xs text-muted-foreground">No recent invocations.</p>
-                  )}
-                </div>
-              </div>
+                    </div>
+                    <div className="text-right shrink-0 font-mono">
+                      <span className="text-xs text-muted-foreground">Est. Cost</span>
+                      <p className="font-bold text-foreground text-sm">{totalScale.costEst}</p>
+                    </div>
+                  </div>
 
-              {/* Telemetry Guarantee Notice */}
-              <div className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs">
-                <ShieldCheck className="w-4 h-4 shrink-0" />
-                <span>
-                  <strong>Strict Non-Mocked Guarantee:</strong> All token statistics reflect real token consumption returned directly by AI service completions (<code className="font-mono text-[11px]">usage.total_tokens</code>).
-                </span>
-              </div>
-            </div>
+                  {/* Primary Stat Cards */}
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-4">
+                    <div className="bg-muted/30 border border-border p-4 rounded-xl">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs uppercase font-semibold text-muted-foreground">Total Consumed</span>
+                        <span className={`text-[10px] font-bold px-1.5 py-0.5 rounded border ${totalScale.badgeClass}`}>
+                          {totalScale.compact}
+                        </span>
+                      </div>
+                      <p className="text-2xl font-bold font-mono text-foreground mt-2">
+                        {totalScale.compact}
+                      </p>
+                      <div className="flex items-center justify-between mt-1 text-[11px] text-muted-foreground font-mono">
+                        <span>Exact:</span>
+                        <span className="font-semibold text-foreground">{totalScale.exact} tokens</span>
+                      </div>
+                    </div>
+
+                    <div className="bg-muted/30 border border-border p-4 rounded-xl">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs uppercase font-semibold text-muted-foreground">Prompt (Input)</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-blue-500/10 text-blue-500 border border-blue-500/20">
+                          {promptScale.compact}
+                        </span>
+                      </div>
+                      <p className="text-2xl font-bold font-mono text-primary mt-2">
+                        {promptScale.compact}
+                      </p>
+                      <div className="flex items-center justify-between mt-1 text-[11px] text-muted-foreground font-mono">
+                        <span>Exact:</span>
+                        <span className="font-semibold text-foreground">{promptScale.exact} tokens</span>
+                      </div>
+                    </div>
+
+                    <div className="bg-muted/30 border border-border p-4 rounded-xl">
+                      <div className="flex items-center justify-between">
+                        <span className="text-xs uppercase font-semibold text-muted-foreground">Completion (Output)</span>
+                        <span className="text-[10px] font-bold px-1.5 py-0.5 rounded bg-purple-500/10 text-purple-400 border border-purple-500/20">
+                          {compScale.compact}
+                        </span>
+                      </div>
+                      <p className="text-2xl font-bold font-mono text-purple-400 mt-2">
+                        {compScale.compact}
+                      </p>
+                      <div className="flex items-center justify-between mt-1 text-[11px] text-muted-foreground font-mono">
+                        <span>Exact:</span>
+                        <span className="font-semibold text-foreground">{compScale.exact} tokens</span>
+                      </div>
+                    </div>
+                  </div>
+
+                  {/* By Operation Breakdown with distinct categories */}
+                  <div className="border border-border rounded-xl p-4 bg-muted/10">
+                    <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                      <BarChart2 className="w-4 h-4 text-primary" />
+                      Consumption by Operation ({activeTokenScope === 'project' ? 'Project Scope' : 'Platform Scope'})
+                    </h3>
+                    <div className="space-y-3">
+                      {currentData?.byOperation && Object.keys(currentData.byOperation).length > 0 ? (
+                        Object.entries(currentData.byOperation).map(([op, data]: [string, any]) => {
+                          const opTotal = currentData.totalTokens || 1;
+                          const percent = Math.min(100, Math.round(((data.totalTokens || 0) / opTotal) * 100));
+                          
+                          let label = op;
+                          let barColor = "bg-primary";
+                          let badgeTag = "Orchestration";
+
+                          if (op === "CEO_GOAL_ANALYSIS") {
+                            label = "CEO Workforce Orchestration";
+                            barColor = "bg-blue-500";
+                            badgeTag = "Executive";
+                          } else if (op === "CSUITE_SUBTASK_PLANNING") {
+                            label = "C-Suite Specialist Delegation";
+                            barColor = "bg-purple-500";
+                            badgeTag = "Delegation";
+                          } else if (op === "AGENT_CHAT") {
+                            label = "Agent Workspace Execution";
+                            barColor = "bg-cyan-500";
+                            badgeTag = "Execution";
+                          } else if (op === "USER_PROMPT") {
+                            label = "User Directives & Context Prompts";
+                            barColor = "bg-amber-500";
+                            badgeTag = "Input Feed";
+                          } else if (op === "AGENT_COMPLETION") {
+                            label = "Agent Executions & Model Responses";
+                            barColor = "bg-emerald-500";
+                            badgeTag = "Output Feed";
+                          }
+
+                          const opScale = formatTokenScale(data.totalTokens);
+
+                          return (
+                            <div key={op} className="space-y-1">
+                              <div className="flex justify-between items-center text-xs">
+                                <div className="flex items-center gap-2">
+                                  <span className="font-medium text-foreground">{label}</span>
+                                  <span className="text-[10px] px-1.5 py-0.2 rounded bg-muted text-muted-foreground font-mono">
+                                    {badgeTag} • {data.count} calls
+                                  </span>
+                                </div>
+                                <div className="flex items-center gap-2 font-mono">
+                                  <span className="font-bold text-foreground">{opScale.compact}</span>
+                                  <span className="text-muted-foreground text-[11px]">
+                                    ({opScale.exact} • {percent}%)
+                                  </span>
+                                </div>
+                              </div>
+                              <div className="w-full bg-muted rounded-full h-2 overflow-hidden">
+                                <div
+                                  className={`${barColor} h-2 rounded-full transition-all duration-500`}
+                                  style={{ width: `${percent}%` }}
+                                />
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No operations recorded yet.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* By Model Breakdown */}
+                  <div className="border border-border rounded-xl p-4 bg-muted/10">
+                    <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                      <Cpu className="w-4 h-4 text-purple-400" />
+                      Consumption by AI Model
+                    </h3>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                      {currentData?.byModel && Object.keys(currentData.byModel).length > 0 ? (
+                        Object.entries(currentData.byModel).map(([mod, data]: [string, any]) => {
+                          const modScale = formatTokenScale(data.totalTokens);
+                          return (
+                            <div key={mod} className="bg-card border border-border p-3 rounded-lg flex flex-col justify-between">
+                              <span className="text-xs font-semibold text-foreground truncate" title={mod}>{mod}</span>
+                              <div className="mt-2 flex items-center justify-between text-xs font-mono">
+                                <span className="text-muted-foreground">{data.count} calls</span>
+                                <div className="text-right">
+                                  <span className="font-bold text-amber-500">{modScale.compact}</span>
+                                  <span className="text-[10px] text-muted-foreground ml-1">({modScale.exact})</span>
+                                </div>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No model activity recorded yet.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Recent Real LLM Invocations */}
+                  <div className="border border-border rounded-xl p-4 bg-muted/10">
+                    <h3 className="text-sm font-bold text-foreground mb-3 flex items-center gap-2">
+                      <Clock className="w-4 h-4 text-emerald-400" />
+                      Recent Real LLM Invocations (Live Feed)
+                    </h3>
+                    <div className="max-h-56 overflow-y-auto space-y-2">
+                      {currentData?.recent && currentData.recent.length > 0 ? (
+                        currentData.recent.map((rec: any) => {
+                          const recScale = formatTokenScale(rec.totalTokens);
+                          return (
+                            <div key={rec.id} className="bg-card border border-border p-2.5 rounded-lg flex items-center justify-between text-xs">
+                              <div className="overflow-hidden mr-3">
+                                <p className="font-medium text-foreground truncate">{rec.operation}</p>
+                                <p className="text-[11px] text-muted-foreground truncate">{rec.model}</p>
+                              </div>
+                              <div className="text-right shrink-0 font-mono">
+                                <p className="font-bold text-foreground">+{recScale.compact} <span className="text-[10px] text-muted-foreground font-normal">({recScale.exact})</span></p>
+                                <p className="text-[10px] text-muted-foreground">
+                                  {rec.promptTokens} in • {rec.completionTokens} out
+                                </p>
+                              </div>
+                            </div>
+                          );
+                        })
+                      ) : (
+                        <p className="text-xs text-muted-foreground">No recent invocations.</p>
+                      )}
+                    </div>
+                  </div>
+
+                  {/* Consumption Guarantee Notice */}
+                  <div className="flex items-center gap-2.5 p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/20 text-emerald-600 dark:text-emerald-400 text-xs">
+                    <ShieldCheck className="w-4 h-4 shrink-0" />
+                    <span>
+                      <strong>Strict Non-Mocked Guarantee:</strong> All token metrics are captured in real-time directly from AI model API response usage headers (<code className="font-mono text-[11px]">usage.total_tokens</code>).
+                    </span>
+                  </div>
+                </div>
+              );
+            })()}
           </div>
         </div>
       )}

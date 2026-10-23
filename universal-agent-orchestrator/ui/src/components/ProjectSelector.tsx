@@ -2,6 +2,7 @@ import { useState, useEffect } from 'react';
 import { useOnboarding } from '../context/OnboardingContext';
 import { apiClient } from '../services/api';
 import { ChevronDown, Plus, Folder, Trash2, Zap } from 'lucide-react';
+import { formatTokenScale } from '../services/tokens';
 
 export default function ProjectSelector({ onNewProject }: { onNewProject: () => void }) {
   const { project, switchProject } = useOnboarding();
@@ -46,6 +47,7 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
   };
 
   const currentProjectTokens = projects.find(p => p.id === project?.id)?.totalTokens ?? project?.totalTokens ?? 0;
+  const currentScale = formatTokenScale(currentProjectTokens);
 
   return (
     <div className="relative mb-6 z-50">
@@ -62,10 +64,10 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
         {project && (
           <span 
             className="text-[11px] font-mono font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20 shrink-0 mr-1 flex items-center gap-1"
-            title="Real-Time Tokens Consumed for this Project"
+            title={`Real-Time: ${currentScale.exact} tokens (${currentScale.scaleTier})`}
           >
             <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
-            {currentProjectTokens.toLocaleString()}
+            {currentScale.compact}
           </span>
         )}
         <ChevronDown className="w-4 h-4 text-muted-foreground flex-shrink-0 ml-1" />
@@ -77,7 +79,7 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
             <span>Switch Project</span>
             <span className="text-[10px] text-primary lowercase font-normal flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              Live Tokens
+              Live Tokens (K/M)
             </span>
           </div>
           <div className="py-1">
@@ -86,6 +88,9 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
               const promptTok = p.totalPromptTokens || 0;
               const compTok = p.totalCompletionTokens || 0;
               const isSelected = project?.id === p.id;
+              const pScale = formatTokenScale(totalTok);
+              const inScale = formatTokenScale(promptTok);
+              const outScale = formatTokenScale(compTok);
 
               return (
                 <div 
@@ -102,16 +107,18 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
                       </span>
                       <span 
                         className="text-[11px] font-mono font-semibold ml-2 shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted border border-border text-foreground group-hover:border-primary/30"
-                        title="Cumulative real tokens consumed"
+                        title={`Real-Time: ${pScale.exact} tokens (${pScale.scaleTier})`}
                       >
                         <Zap className="w-3 h-3 text-amber-500 fill-amber-500" />
-                        {totalTok.toLocaleString()}
+                        {pScale.compact}
                       </span>
                     </div>
                     <div className="flex items-center gap-2 text-[10px] text-muted-foreground mt-0.5">
-                      <span>In: {promptTok.toLocaleString()}</span>
+                      <span className="font-mono">{pScale.exact}</span>
                       <span>•</span>
-                      <span>Out: {compTok.toLocaleString()}</span>
+                      <span>In: {inScale.compact}</span>
+                      <span>•</span>
+                      <span>Out: {outScale.compact}</span>
                       {isSelected && <span className="text-primary font-semibold ml-1">● Active</span>}
                     </div>
                   </button>
