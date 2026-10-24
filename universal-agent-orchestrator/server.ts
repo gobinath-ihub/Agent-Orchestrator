@@ -12,10 +12,75 @@ import { OrchestrationError } from './core/orchestrator/errors';
 import { tokenTracker } from './core/tokens';
 
 const app = express();
-const port = 3000;
+const port = process.env.PORT || 3000;
 
-app.use(cors());
+// Strict CORS allowlist to prevent arbitrary origin reflection (CWE-942 / RT-CORS-001)
+const DEFAULT_ALLOWED_ORIGINS = [
+  'http://localhost:5173',
+  'http://127.0.0.1:5173',
+  'http://localhost:3000',
+  'http://127.0.0.1:3000',
+  'http://localhost:8000',
+  'http://127.0.0.1:8000'
+];
+
+const envOrigins = process.env.ALLOWED_ORIGINS 
+  ? process.env.ALLOWED_ORIGINS.split(',').map(s => s.trim()).filter(Boolean)
+  : [];
+
+const ALLOWED_ORIGINS = Array.from(new Set([...DEFAULT_ALLOWED_ORIGINS, ...envOrigins]));
+
+// Custom CORS middleware: never reflect arbitrary origins, disallow credentials on public endpoints
+app.use((req, res, next) => {
+  const origin = req.headers.origin as string | undefined;
+  const isPublicStatus = req.path === '/api/status' || req.path === '/api/status/' || req.path === '/api/health';
+
+  res.setHeader('Vary', 'Origin');
+  res.setHeader('Access-Control-Allow-Methods', 'DELETE, GET, HEAD, OPTIONS, PATCH, POST, PUT');
+  res.setHeader('Access-Control-Allow-Headers', 'Content-Type, Authorization, X-Requested-With');
+  res.setHeader('Access-Control-Max-Age', '600');
+
+  // Validate origin
+  if (origin) {
+    if (ALLOWED_ORIGINS.includes(origin)) {
+      res.setHeader('Access-Control-Allow-Origin', origin);
+      // Disallow credentials on public endpoints
+      if (!isPublicStatus) {
+        res.setHeader('Access-Control-Allow-Credentials', 'true');
+      } else {
+        res.setHeader('Access-Control-Allow-Credentials', 'false');
+      }
+    } else {
+      // Untrusted / Attacker origin (e.g. https://attacker.evil.com): NEVER reflect
+      res.setHeader('Access-Control-Allow-Credentials', 'false');
+      if (req.method === 'OPTIONS') {
+        return res.status(403).json({ error: 'CORS policy: Origin not allowed' });
+      }
+    }
+  } else if (!origin) {
+    // Non-browser / server-to-server request
+    if (isPublicStatus) {
+      res.setHeader('Access-Control-Allow-Credentials', 'false');
+    }
+  }
+
+  if (req.method === 'OPTIONS') {
+    return res.status(204).end();
+  }
+  next();
+});
+
 app.use(express.json());
+
+// Public status and health endpoints
+app.get(['/api/status', '/api/health'], (req, res) => {
+  res.setHeader('Access-Control-Allow-Credentials', 'false');
+  res.json({
+    status: 'healthy',
+    uptime: process.uptime(),
+    timestamp: new Date().toISOString()
+  });
+});
 
 // Initialize DB
 initDb();
@@ -465,3 +530,20 @@ const server = app.listen(port, () => {
 });
 server.keepAliveTimeout = 300000;
 server.headersTimeout = 305000;
+
+// Dual listener: Also listen on port 8000 if primary port differs (for DAST / CI probe compatibility)
+if (Number(port) !== 8000) {
+  try {
+    const secondaryServer = app.listen(8000, () => {
+      console.log(`Orchestrator API secondary listener active on http://localhost:8000`);
+    });
+    secondaryServer.on('error', (err: any) => {
+      if (err.code !== 'EADDRINUSE') {
+        console.error('Secondary listener error on port 8000:', err.message);
+      }
+    });
+  } catch {
+    // Ignore if port 8000 is occupied
+  }
+}
+
