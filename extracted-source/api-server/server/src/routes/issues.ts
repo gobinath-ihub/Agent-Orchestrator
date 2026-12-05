@@ -103,8 +103,8 @@ import {
   type IssueWriteDenialCode,
   type IssueWriteDenialContext,
 } from "@paperclipai/shared";
-import { trackAgentTaskCompleted } from "@paperclipai/shared/telemetry";
-import { getTelemetryClient } from "../telemetry.js";
+import { trackAgentTaskCompleted } from "@paperclipai/shared/Consumption";
+import { getConsumptionClient } from "../Consumption.js";
 import { isUniqueViolation } from "../db-errors.js";
 import type { StorageService } from "../storage/types.js";
 import { validate } from "../middleware/validate.js";
@@ -753,15 +753,15 @@ async function buildIssueWorkspaceChangeActivityDetails(
   const [projectRows, executionRows] = await Promise.all([
     projectWorkspaceIds.length > 0
       ? db
-          .select({ id: projectWorkspaces.id, name: projectWorkspaces.name })
-          .from(projectWorkspaces)
-          .where(and(eq(projectWorkspaces.companyId, companyId), inArray(projectWorkspaces.id, projectWorkspaceIds)))
+        .select({ id: projectWorkspaces.id, name: projectWorkspaces.name })
+        .from(projectWorkspaces)
+        .where(and(eq(projectWorkspaces.companyId, companyId), inArray(projectWorkspaces.id, projectWorkspaceIds)))
       : Promise.resolve([]),
     executionWorkspaceIds.length > 0
       ? db
-          .select({ id: executionWorkspaces.id, name: executionWorkspaces.name })
-          .from(executionWorkspaces)
-          .where(and(eq(executionWorkspaces.companyId, companyId), inArray(executionWorkspaces.id, executionWorkspaceIds)))
+        .select({ id: executionWorkspaces.id, name: executionWorkspaces.name })
+        .from(executionWorkspaces)
+        .where(and(eq(executionWorkspaces.companyId, companyId), inArray(executionWorkspaces.id, executionWorkspaceIds)))
       : Promise.resolve([]),
   ]);
 
@@ -999,11 +999,11 @@ function buildIssueBlockerDiagnosticsResponse(input: {
 
   const readiness: IssueBlockerDiagnosticsReadiness | null = completeVisibleSet
     ? {
-        allBlockersDone: input.readiness.allBlockersDone,
-        isDependencyReady: input.readiness.isDependencyReady,
-        unresolvedBlockerCount: input.readiness.unresolvedBlockerIssueIds.length,
-        pendingFinalizeBlockerCount: input.readiness.pendingFinalizeBlockerIssueIds.length,
-      }
+      allBlockersDone: input.readiness.allBlockersDone,
+      isDependencyReady: input.readiness.isDependencyReady,
+      unresolvedBlockerCount: input.readiness.unresolvedBlockerIssueIds.length,
+      pendingFinalizeBlockerCount: input.readiness.pendingFinalizeBlockerIssueIds.length,
+    }
     : null;
   const reportedOmittedUnauthorizedBlockerCount = input.truncated
     ? null
@@ -1038,9 +1038,8 @@ function buildIssueBlockerDiagnosis(input: {
   maxBlockers: number;
 }) {
   if (input.truncated) {
-    return `Blocker diagnostics for ${blockerDiagnosticLabel(input.issue)} are truncated at ${
-      input.maxBlockers
-    } blockers, so readiness is not reported.`;
+    return `Blocker diagnostics for ${blockerDiagnosticLabel(input.issue)} are truncated at ${input.maxBlockers
+      } blockers, so readiness is not reported.`;
   }
   const omittedUnauthorizedBlockerCount = input.omittedUnauthorizedBlockerCount ?? 0;
   if (omittedUnauthorizedBlockerCount > 0) {
@@ -1244,11 +1243,9 @@ function buildIssueWakeDiagnosis(input: {
   lookbackDays: number;
 }) {
   if (input.truncated) {
-    return `Wake diagnostics for ${blockerDiagnosticLabel(input.issue)} are truncated to ${
-      input.maxWakeRequests
-    } wake requests and ${input.maxActivityRecords} activity records over ${
-      input.lookbackDays
-    } days, so the diagnosis only covers returned records.`;
+    return `Wake diagnostics for ${blockerDiagnosticLabel(input.issue)} are truncated to ${input.maxWakeRequests
+      } wake requests and ${input.maxActivityRecords} activity records over ${input.lookbackDays
+      } days, so the diagnosis only covers returned records.`;
   }
 
   const latest = input.events[0];
@@ -1474,9 +1471,8 @@ function buildIssueSubtreeDiagnosis(input: {
   caps: IssueSubtreeDiagnosticsResponse["caps"];
 }) {
   if (input.truncated) {
-    return `Subtree diagnostics for ${blockerDiagnosticLabel(input.issue)} are bounded to depth ${
-      input.caps.maxDepth
-    } and ${input.caps.maxNodes} nodes, so the diagnosis only covers returned visible nodes.`;
+    return `Subtree diagnostics for ${blockerDiagnosticLabel(input.issue)} are bounded to depth ${input.caps.maxDepth
+      } and ${input.caps.maxNodes} nodes, so the diagnosis only covers returned visible nodes.`;
   }
   if ((input.omittedUnauthorizedNodeCount ?? 0) > 0) {
     return `One or more subtree nodes under ${blockerDiagnosticLabel(
@@ -1488,9 +1484,8 @@ function buildIssueSubtreeDiagnosis(input: {
   const firstNodeWithDiagnosis = blockedNodeWithDiagnosis ?? input.nodes.find((node) => node.diagnosis);
   if (!firstNodeWithDiagnosis?.diagnosis) return null;
 
-  return `${blockerDiagnosticLabel(firstNodeWithDiagnosis.issue)} appears to be the subtree stall point: ${
-    firstNodeWithDiagnosis.diagnosis
-  }`;
+  return `${blockerDiagnosticLabel(firstNodeWithDiagnosis.issue)} appears to be the subtree stall point: ${firstNodeWithDiagnosis.diagnosis
+    }`;
 }
 
 function buildIssueSubtreeDiagnosticsResponse(input: {
@@ -1745,10 +1740,10 @@ function companySearchRateLimitActor(req: Request, companyId: string) {
 
 function summarizeIssueReferenceActivityDetails(input:
   | {
-      addedReferencedIssues: ActivityIssueRelationSummary[];
-      removedReferencedIssues: ActivityIssueRelationSummary[];
-      currentReferencedIssues: ActivityIssueRelationSummary[];
-    }
+    addedReferencedIssues: ActivityIssueRelationSummary[];
+    removedReferencedIssues: ActivityIssueRelationSummary[];
+    currentReferencedIssues: ActivityIssueRelationSummary[];
+  }
   | null
   | undefined,
 ) {
@@ -2103,10 +2098,10 @@ async function queueResolvedInteractionContinuationWakeup(input: {
   if (input.interaction.status === "expired" && !reviewPathLost) return;
   const reviewPathContext = reviewPathLost
     ? {
-        reviewPathLost: true,
-        reviewPathConsumedRef: input.interaction.id,
-        reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
-      }
+      reviewPathLost: true,
+      reviewPathConsumedRef: input.interaction.id,
+      reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
+    }
     : null;
 
   const forceFreshSession = input.forceFreshSession === true;
@@ -2119,20 +2114,20 @@ async function queueResolvedInteractionContinuationWakeup(input: {
   const newlyResolvedItemIds = input.newlyResolvedItemIds?.filter((value) => value.length > 0) ?? [];
   const itemVerdicts = newlyResolvedItemIds.length > 0
     ? {
-        newlyResolvedItemIds,
-        coalesceWindowMs: REQUEST_ITEM_VERDICTS_WAKE_COALESCE_WINDOW_MS,
-      }
+      newlyResolvedItemIds,
+      coalesceWindowMs: REQUEST_ITEM_VERDICTS_WAKE_COALESCE_WINDOW_MS,
+    }
     : null;
   const planReviewInteraction =
     planTarget && input.interaction.kind === "request_confirmation"
       ? {
-          id: input.interaction.id,
-          kind: input.interaction.kind,
-          status: input.interaction.status,
-          target: planTarget,
-          acceptedTargetRevision: input.interaction.status === "accepted" ? planTarget : null,
-          result: interactionResult,
-        }
+        id: input.interaction.id,
+        kind: input.interaction.kind,
+        status: input.interaction.status,
+        target: planTarget,
+        acceptedTargetRevision: input.interaction.status === "accepted" ? planTarget : null,
+        result: interactionResult,
+      }
       : null;
   void input.heartbeat.wakeup(input.issue.assigneeAgentId, {
     source: "automation",
@@ -2197,17 +2192,17 @@ function readCheckboxSelectionForWake(input: {
   const payload = readObject(input.payload);
   const options = Array.isArray(payload.options)
     ? payload.options
-        .map((value) => {
-          const option = readObject(value);
-          const id = readNonEmptyString(option.id);
-          if (!id) return null;
-          return {
-            id,
-            label: readNonEmptyString(option.label) ?? id,
-            description: readNonEmptyString(option.description),
-          };
-        })
-        .filter((value): value is { id: string; label: string; description: string | null } => Boolean(value))
+      .map((value) => {
+        const option = readObject(value);
+        const id = readNonEmptyString(option.id);
+        if (!id) return null;
+        return {
+          id,
+          label: readNonEmptyString(option.label) ?? id,
+          description: readNonEmptyString(option.description),
+        };
+      })
+      .filter((value): value is { id: string; label: string; description: string | null } => Boolean(value))
     : [];
   const optionById = new Map(options.map((option) => [option.id, option]));
 
@@ -2422,15 +2417,15 @@ const ISSUE_LIST_MAX_ACTOR_CLIENT_INFLIGHT = 8;
 
 type IssueListPreparedResponse =
   | {
-      kind: "compact";
-      body: CompactIssue[];
-      etag: string;
-      cacheControl: string;
-    }
+    kind: "compact";
+    body: CompactIssue[];
+    etag: string;
+    cacheControl: string;
+  }
   | {
-      kind: "full";
-      body: unknown[];
-    };
+    kind: "full";
+    body: unknown[];
+  };
 
 type IssueListCacheStatus = "miss" | "hit" | "coalesced" | "stale" | "retry";
 
@@ -2983,14 +2978,14 @@ export function issueRoutes(
       agentsSvc.getById(input.agentId),
       input.runId
         ? db
-            .select({
-              companyId: heartbeatRuns.companyId,
-              agentId: heartbeatRuns.agentId,
-              contextSnapshot: heartbeatRuns.contextSnapshot,
-            })
-            .from(heartbeatRuns)
-            .where(and(eq(heartbeatRuns.id, input.runId), eq(heartbeatRuns.companyId, companyId)))
-            .then((rows) => rows[0] ?? null)
+          .select({
+            companyId: heartbeatRuns.companyId,
+            agentId: heartbeatRuns.agentId,
+            contextSnapshot: heartbeatRuns.contextSnapshot,
+          })
+          .from(heartbeatRuns)
+          .where(and(eq(heartbeatRuns.id, input.runId), eq(heartbeatRuns.companyId, companyId)))
+          .then((rows) => rows[0] ?? null)
         : Promise.resolve(null),
     ]);
     if (!agent || agent.companyId !== companyId) return null;
@@ -3009,9 +3004,9 @@ export function issueRoutes(
       project: project?.companyId === companyId ? project : null,
       issue: issue
         ? {
-            companyId: issue.companyId,
-            executionPolicy: issue.executionPolicy,
-          }
+          companyId: issue.companyId,
+          executionPolicy: issue.executionPolicy,
+        }
         : null,
       run: runExecutionPolicy ? { companyId, executionPolicy: runExecutionPolicy } : null,
     });
@@ -3043,9 +3038,9 @@ export function issueRoutes(
   }) {
     const resolution = issue.assigneeAgentId
       ? await resolveAgentTrustForIssue({
-          agentId: issue.assigneeAgentId,
-          runId: issue.checkoutRunId ?? issue.executionRunId,
-        }, issue.companyId, issue)
+        agentId: issue.assigneeAgentId,
+        runId: issue.checkoutRunId ?? issue.executionRunId,
+      }, issue.companyId, issue)
       : null;
     if (resolution) return resolution.kind !== "standard";
 
@@ -3522,7 +3517,7 @@ export function issueRoutes(
         && (
           input.actorType === "agent"
             ? interaction.createdByAgentId === input.actorAgentId
-              && interaction.sourceRunId === input.actorRunId
+            && interaction.sourceRunId === input.actorRunId
             : interaction.createdByUserId === input.actorId
         )
         && !(
@@ -5179,9 +5174,9 @@ export function issueRoutes(
       const activeRun = await heartbeat.getActiveRunForAgent(issue.assigneeAgentId);
       const activeIssueId =
         activeRun &&
-        activeRun.contextSnapshot &&
-        typeof activeRun.contextSnapshot === "object" &&
-        typeof (activeRun.contextSnapshot as Record<string, unknown>).issueId === "string"
+          activeRun.contextSnapshot &&
+          typeof activeRun.contextSnapshot === "object" &&
+          typeof (activeRun.contextSnapshot as Record<string, unknown>).issueId === "string"
           ? ((activeRun.contextSnapshot as Record<string, unknown>).issueId as string)
           : null;
       if (activeRun && activeRun.status === "running" && activeIssueId === issue.id) {
@@ -5231,7 +5226,7 @@ export function issueRoutes(
     if (!ancestor) return;
     throw conflict(
       `Delegation cycle: ${ancestor.identifier ?? "an ancestor issue"} in this chain was created by the agent this child would be assigned to. ` +
-        "Complete the remaining work in your own issue, leave the child unassigned, or escalate to a board operator — do not delegate the work back to the agent that delegated it to you.",
+      "Complete the remaining work in your own issue, leave the child unassigned, or escalate to a board operator — do not delegate the work back to the agent that delegated it to you.",
       {
         code: "delegation_cycle",
         ancestorIssueId: ancestor.id,
@@ -5282,7 +5277,7 @@ export function issueRoutes(
     if (resolved.agent.orgChainHealth?.status === "invalid_org_chain") {
       throw conflict(
         resolved.agent.orgChainHealth?.repairGuidance ??
-          "Cannot assign work to agents with invalid org chains",
+        "Cannot assign work to agents with invalid org chains",
       );
     }
     return resolved.agent.id;
@@ -5648,15 +5643,15 @@ export function issueRoutes(
       cleanupReason: workspace.cleanupReason,
       config: workspace.config
         ? {
-            environmentId: workspace.config.environmentId,
-            provisionCommand: workspace.config.provisionCommand,
-            runtimeProvisionCommand: workspace.config.runtimeProvisionCommand,
-            teardownCommand: workspace.config.teardownCommand,
-            cleanupCommand: workspace.config.cleanupCommand,
-            workspaceRuntime: workspace.config.workspaceRuntime,
-            desiredState: workspace.config.desiredState,
-            serviceStates: workspace.config.serviceStates,
-          }
+          environmentId: workspace.config.environmentId,
+          provisionCommand: workspace.config.provisionCommand,
+          runtimeProvisionCommand: workspace.config.runtimeProvisionCommand,
+          teardownCommand: workspace.config.teardownCommand,
+          cleanupCommand: workspace.config.cleanupCommand,
+          workspaceRuntime: workspace.config.workspaceRuntime,
+          desiredState: workspace.config.desiredState,
+          serviceStates: workspace.config.serviceStates,
+        }
         : null,
       metadata: null,
       runtimeServices: (workspace.runtimeServices ?? [])
@@ -6117,9 +6112,9 @@ export function issueRoutes(
     if (!(await actorCanReadCompanyScope(req, companyId))) {
       const trustResolution = req.actor.type === "agent"
         ? await resolveAgentTrustForIssue({
-            agentId: req.actor.agentId,
-            runId: req.actor.runId,
-          }, companyId, null)
+          agentId: req.actor.agentId,
+          runId: req.actor.runId,
+        }, companyId, null)
         : null;
       if (trustResolution?.kind === "denied") {
         throw forbidden(trustResolution.detail);
@@ -6323,20 +6318,20 @@ export function issueRoutes(
       })),
       project: project
         ? {
-            id: project.id,
-            name: project.name,
-            status: project.status,
-            targetDate: project.targetDate,
-          }
+          id: project.id,
+          name: project.name,
+          status: project.status,
+          targetDate: project.targetDate,
+        }
         : null,
       goal: goal
         ? {
-            id: goal.id,
-            title: goal.title,
-            status: goal.status,
-            level: goal.level,
-            parentId: goal.parentId,
-          }
+          id: goal.id,
+          title: goal.title,
+          status: goal.status,
+          level: goal.level,
+          parentId: goal.parentId,
+        }
         : null,
       commentCursor,
       wakeComment: safeWakeComment,
@@ -6350,14 +6345,14 @@ export function issueRoutes(
       })),
       continuationSummary: safeContinuationSummary
         ? {
-            key: safeContinuationSummary.key,
-            title: safeContinuationSummary.title,
-            body: safeContinuationSummary.body ?? "",
-            latestRevisionId: safeContinuationSummary.latestRevisionId,
-            latestRevisionNumber: safeContinuationSummary.latestRevisionNumber,
-            updatedAt: safeContinuationSummary.updatedAt,
-            sourceTrust: safeContinuationSummary.sourceTrust ?? null,
-          }
+          key: safeContinuationSummary.key,
+          title: safeContinuationSummary.title,
+          body: safeContinuationSummary.body ?? "",
+          latestRevisionId: safeContinuationSummary.latestRevisionId,
+          latestRevisionNumber: safeContinuationSummary.latestRevisionNumber,
+          updatedAt: safeContinuationSummary.updatedAt,
+          sourceTrust: safeContinuationSummary.sourceTrust ?? null,
+        }
         : null,
       planReviewContext,
       documentReviewContext,
@@ -8909,15 +8904,15 @@ export function issueRoutes(
         const userId = req.actor.userId?.trim();
         const membership = userId
           ? await db
-              .select({ membershipRole: companyMemberships.membershipRole })
-              .from(companyMemberships)
-              .where(and(
-                eq(companyMemberships.companyId, issue.companyId),
-                eq(companyMemberships.principalType, "user"),
-                eq(companyMemberships.principalId, userId),
-                eq(companyMemberships.status, "active"),
-              ))
-              .then((rows) => rows[0] ?? null)
+            .select({ membershipRole: companyMemberships.membershipRole })
+            .from(companyMemberships)
+            .where(and(
+              eq(companyMemberships.companyId, issue.companyId),
+              eq(companyMemberships.principalType, "user"),
+              eq(companyMemberships.principalId, userId),
+              eq(companyMemberships.status, "active"),
+            ))
+            .then((rows) => rows[0] ?? null)
           : null;
         if (!membership?.membershipRole || membership.membershipRole === "viewer") {
           throw forbidden("Active non-viewer company membership required");
@@ -9833,10 +9828,10 @@ export function issueRoutes(
         ...(reopened ? { reopened: true, reopenedFrom: reopenFromStatus } : {}),
         ...(scheduledRetrySupersededByComment
           ? {
-              scheduledRetrySupersededByComment: true,
-              scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
-              ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
-            }
+            scheduledRetrySupersededByComment: true,
+            scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
+            ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
+          }
           : {}),
         ...(interruptedRunId ? { interruptedRunId } : {}),
         ...(cancelledStatusRunId ? { cancelledStatusRunId } : {}),
@@ -9845,10 +9840,10 @@ export function issueRoutes(
         ...summarizeIssueReferenceActivityDetails(
           updateReferenceDiff
             ? {
-                addedReferencedIssues: updateReferenceDiff.addedReferencedIssues.map(summarizeIssueRelationForActivity),
-                removedReferencedIssues: updateReferenceDiff.removedReferencedIssues.map(summarizeIssueRelationForActivity),
-                currentReferencedIssues: updateReferenceDiff.currentReferencedIssues.map(summarizeIssueRelationForActivity),
-              }
+              addedReferencedIssues: updateReferenceDiff.addedReferencedIssues.map(summarizeIssueRelationForActivity),
+              removedReferencedIssues: updateReferenceDiff.removedReferencedIssues.map(summarizeIssueRelationForActivity),
+              currentReferencedIssues: updateReferenceDiff.currentReferencedIssues.map(summarizeIssueRelationForActivity),
+            }
             : null,
         ),
       },
@@ -10007,7 +10002,7 @@ export function issueRoutes(
     }
 
     if (issue.status === "done" && existing.status !== "done") {
-      const tc = getTelemetryClient();
+      const tc = getConsumptionClient();
       if (tc && actor.agentId) {
         const actorAgent = await agentsSvc.getById(actor.agentId);
         if (actorAgent) {
@@ -10104,10 +10099,10 @@ export function issueRoutes(
           ...(reopened ? { reopened: true, reopenedFrom: reopenFromStatus, source: "comment" } : {}),
           ...(scheduledRetrySupersededByComment
             ? {
-                scheduledRetrySupersededByComment: true,
-                scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
-                ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
-              }
+              scheduledRetrySupersededByComment: true,
+              scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
+              ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
+            }
             : {}),
           ...(interruptedRunId ? { interruptedRunId } : {}),
           ...(hasFieldChanges ? { updated: true } : {}),
@@ -10265,10 +10260,10 @@ export function issueRoutes(
             issueId: issue.id,
             ...(comment
               ? {
-                  taskId: issue.id,
-                  commentId: comment.id,
-                  wakeCommentId: comment.id,
-                }
+                taskId: issue.id,
+                commentId: comment.id,
+                wakeCommentId: comment.id,
+              }
               : {}),
             source: "issue.update",
             ...(resumeRequested === true ? { resumeIntent: true, followUpRequested: true } : {}),
@@ -10331,10 +10326,10 @@ export function issueRoutes(
               ...(interruptedRunId ? { interruptedRunId } : {}),
               ...(lostReviewPathRef
                 ? {
-                    reviewPathLost: true,
-                    reviewPathConsumedRef: lostReviewPathRef,
-                    reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
-                  }
+                  reviewPathLost: true,
+                  reviewPathConsumedRef: lostReviewPathRef,
+                  reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
+                }
                 : {}),
             },
             requestedByActorType: actor.actorType,
@@ -10351,10 +10346,10 @@ export function issueRoutes(
               ...(interruptedRunId ? { interruptedRunId } : {}),
               ...(lostReviewPathRef
                 ? {
-                    reviewPathLost: true,
-                    reviewPathConsumedRef: lostReviewPathRef,
-                    reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
-                  }
+                  reviewPathLost: true,
+                  reviewPathConsumedRef: lostReviewPathRef,
+                  reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
+                }
                 : {}),
             },
           });
@@ -10981,12 +10976,12 @@ export function issueRoutes(
       const { interactionSvc, current, resolutionAuthorization } = authorizedResolution;
       const suggestedTaskEffectsAuthorized = current.kind === "suggest_tasks"
         ? await assertSuggestedTaskEffectsAllowed(
-            req,
-            res,
-            issue,
-            current,
-            req.body.selectedClientKeys,
-          )
+          req,
+          res,
+          issue,
+          current,
+          req.body.selectedClientKeys,
+        )
         : true;
       if (!suggestedTaskEffectsAuthorized) return;
 
@@ -11264,7 +11259,7 @@ export function issueRoutes(
               ? (interaction.result?.rejectionReason ?? null)
               : interaction.kind === "request_confirmation" || interaction.kind === "request_checkbox_confirmation"
                 ? (interaction.result?.reason ?? null)
-              : null,
+                : null,
         },
       });
 
@@ -11926,10 +11921,10 @@ export function issueRoutes(
       scheduledRetrySupersededByComment = shouldResumeInProgressScheduledRetry && issue.status === "in_progress";
       cancelledScheduledRetryRunId = scheduledRetrySupersededByComment
         ? await cancelScheduledRetrySupersededByComment({
-            scheduledRetryRunId: scheduledRetryForHumanComment?.runId,
-            issue,
-            actor,
-          })
+          scheduledRetryRunId: scheduledRetryForHumanComment?.runId,
+          issue,
+          actor,
+        })
         : null;
       const reopenedIssue = await svc.update(id, { status: "todo" });
       if (!reopenedIssue) {
@@ -11955,10 +11950,10 @@ export function issueRoutes(
           ...(reopened ? { reopened: true, reopenedFrom: reopenFromStatus } : {}),
           ...(scheduledRetrySupersededByComment
             ? {
-                scheduledRetrySupersededByComment: true,
-                scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
-                ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
-              }
+              scheduledRetrySupersededByComment: true,
+              scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
+              ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
+            }
             : {}),
           source: "comment",
           ...(resumeRequested === true ? { resumeIntent: true, followUpRequested: true } : {}),
@@ -12187,10 +12182,10 @@ export function issueRoutes(
         ...(reopened ? { reopened: true, reopenedFrom: reopenFromStatus, source: "comment" } : {}),
         ...(scheduledRetrySupersededByComment
           ? {
-              scheduledRetrySupersededByComment: true,
-              scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
-              ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
-            }
+            scheduledRetrySupersededByComment: true,
+            scheduledRetryRunId: scheduledRetryForHumanComment?.runId ?? null,
+            ...(cancelledScheduledRetryRunId ? { cancelledScheduledRetryRunId } : {}),
+          }
           : {}),
         ...(interruptedRunId ? { interruptedRunId } : {}),
         ...summarizeIssueReferenceActivityDetails({
@@ -12364,10 +12359,10 @@ export function issueRoutes(
               ...(interruptedRunId ? { interruptedRunId } : {}),
               ...(lostReviewPathRef
                 ? {
-                    reviewPathLost: true,
-                    reviewPathConsumedRef: lostReviewPathRef,
-                    reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
-                  }
+                  reviewPathLost: true,
+                  reviewPathConsumedRef: lostReviewPathRef,
+                  reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
+                }
                 : {}),
             },
             requestedByActorType: actor.actorType,
@@ -12383,10 +12378,10 @@ export function issueRoutes(
               ...(interruptedRunId ? { interruptedRunId } : {}),
               ...(lostReviewPathRef
                 ? {
-                    reviewPathLost: true,
-                    reviewPathConsumedRef: lostReviewPathRef,
-                    reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
-                  }
+                  reviewPathLost: true,
+                  reviewPathConsumedRef: lostReviewPathRef,
+                  reviewPathInstruction: REVIEW_PATH_RECOVERY_INSTRUCTION,
+                }
                 : {}),
             },
           });

@@ -51,7 +51,7 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
 
   return (
     <div className="relative mb-6 z-50">
-      <button 
+      <button
         onClick={() => setIsOpen(!isOpen)}
         className="w-full flex items-center justify-between bg-card border border-border rounded-md px-3 py-2 text-left hover:bg-muted transition-colors shadow-sm"
       >
@@ -62,7 +62,7 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
           </span>
         </div>
         {project && (
-          <span 
+          <span
             className="text-[11px] font-mono font-semibold text-primary bg-primary/10 px-2 py-0.5 rounded border border-primary/20 shrink-0 mr-1 flex items-center gap-1"
             title={`Real-Time: ${currentScale.exact} tokens (${currentScale.scaleTier})`}
           >
@@ -79,7 +79,7 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
             <span>Switch Project</span>
             <span className="text-[10px] text-primary lowercase font-normal flex items-center gap-1">
               <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
-              Live Tokens (K/M)
+              Live Tokens
             </span>
           </div>
           <div className="py-1">
@@ -93,8 +93,8 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
               const outScale = formatTokenScale(compTok);
 
               return (
-                <div 
-                  key={p.id} 
+                <div
+                  key={p.id}
                   className={`group relative flex items-center justify-between hover:bg-muted w-full px-3 py-2.5 text-sm transition-colors border-b border-border/40 last:border-0 ${isSelected ? 'bg-primary/5' : ''}`}
                 >
                   <button
@@ -105,7 +105,7 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
                       <span className={`truncate font-medium ${isSelected ? 'text-primary font-bold' : ''}`}>
                         {p.name}
                       </span>
-                      <span 
+                      <span
                         className="text-[11px] font-mono font-semibold ml-2 shrink-0 flex items-center gap-1 px-1.5 py-0.5 rounded bg-muted border border-border text-foreground group-hover:border-primary/30"
                         title={`Real-Time: ${pScale.exact} tokens (${pScale.scaleTier})`}
                       >
@@ -123,8 +123,8 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
                     </div>
                   </button>
                   <div className="flex items-center space-x-1 shrink-0 ml-1">
-                    <button 
-                      onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }} 
+                    <button
+                      onClick={(e) => { e.stopPropagation(); handleDelete(p.id); }}
                       className="text-red-500 hover:text-red-700 opacity-0 group-hover:opacity-100 p-1 rounded hover:bg-red-500/10 transition-opacity"
                       title="Delete Project"
                     >
@@ -135,9 +135,9 @@ export default function ProjectSelector({ onNewProject }: { onNewProject: () => 
               );
             })}
           </div>
-          
+
           <div className="h-px bg-border my-1" />
-          
+
           <button
             onClick={handleNewProject}
             className="w-full text-left px-3 py-2 text-sm text-primary hover:bg-muted flex items-center font-medium"

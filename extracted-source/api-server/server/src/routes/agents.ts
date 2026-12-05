@@ -40,7 +40,7 @@ import {
   readPaperclipSkillSyncPreference,
   writePaperclipSkillSyncPreference,
 } from "@paperclipai/adapter-utils/server-utils";
-import { trackAgentCreated } from "@paperclipai/shared/telemetry";
+import { trackAgentCreated } from "@paperclipai/shared/Consumption";
 import { validate } from "../middleware/validate.js";
 import {
   agentService,
@@ -155,7 +155,7 @@ import {
   loadDefaultAgentInstructionsBundle,
   resolveDefaultAgentInstructionsBundleRole,
 } from "../services/default-agent-instructions.js";
-import { getTelemetryClient } from "../telemetry.js";
+import { getConsumptionClient } from "../Consumption.js";
 import { assertEnvironmentSelectionForCompany } from "./environment-selection.js";
 import { recoveryService } from "../services/recovery/service.js";
 import { resolveCoreTrustPreset } from "../services/trust-preset-resolver.js";
@@ -176,7 +176,7 @@ function requireAgentSkillAssignmentMode(req: Request, _res: Response, next: Nex
   if (!AGENT_SKILL_ASSIGNMENT_MODES.includes(req.body?.mode)) {
     throw unprocessable(
       'Skill sync requires mode: "add", "remove", or "replace". '
-        + 'Use "replace" only to overwrite the complete desired skill set.',
+      + 'Use "replace" only to overwrite the complete desired skill set.',
     );
   }
   next();
@@ -349,10 +349,10 @@ export function agentRoutes(
       throw new SetupTokenSessionError(503, SETUP_TOKEN_START_FAILED);
     },
     async release(lease): Promise<void> {
-      await environmentsSvc.releaseLease(lease.id, "released").catch(() => {});
+      await environmentsSvc.releaseLease(lease.id, "released").catch(() => { });
     },
     async releaseById(leaseId): Promise<void> {
-      await environmentsSvc.releaseLease(leaseId, "released").catch(() => {});
+      await environmentsSvc.releaseLease(leaseId, "released").catch(() => { });
     },
   };
 
@@ -626,7 +626,7 @@ export function agentRoutes(
     sandboxIdentityCheck?: AdapterEnvironmentCheck | null;
     release: (status?: "released" | "failed") => Promise<void>;
   }> {
-    const noopRelease = async () => {};
+    const noopRelease = async () => { };
 
     if (!input.environmentId) {
       return {
@@ -730,13 +730,13 @@ export function agentRoutes(
     // provider-side expiry reaps it later.
     const testEnvironment = environment.driver === "sandbox"
       ? {
-          ...environment,
-          config: {
-            ...(environment.config ?? {}),
-            reuseLease: false,
-            archiveOnRelease: true,
-          },
-        }
+        ...environment,
+        config: {
+          ...(environment.config ?? {}),
+          reuseLease: false,
+          archiveOnRelease: true,
+        },
+      }
       : environment;
     let leaseRecord: Awaited<ReturnType<typeof environmentRuntime.acquireRunLease>>;
     try {
@@ -1034,30 +1034,30 @@ export function agentRoutes(
     }
     const run = req.actor.type === "agent" && req.actor.runId
       ? await db
-          .select({
-            companyId: heartbeatRuns.companyId,
-            agentId: heartbeatRuns.agentId,
-            contextSnapshot: heartbeatRuns.contextSnapshot,
-          })
-          .from(heartbeatRuns)
-          .where(and(eq(heartbeatRuns.id, req.actor.runId), eq(heartbeatRuns.companyId, agent.companyId)))
-          .then((rows) => rows[0] ?? null)
+        .select({
+          companyId: heartbeatRuns.companyId,
+          agentId: heartbeatRuns.agentId,
+          contextSnapshot: heartbeatRuns.contextSnapshot,
+        })
+        .from(heartbeatRuns)
+        .where(and(eq(heartbeatRuns.id, req.actor.runId), eq(heartbeatRuns.companyId, agent.companyId)))
+        .then((rows) => rows[0] ?? null)
       : null;
     const runContext = run?.agentId === agent.id ? readObject(run.contextSnapshot) : null;
     const runExecutionPolicy = readObject(runContext?.executionPolicy);
     const runIssueId = readRunIssueId(runContext);
     const runScopedIssue = runIssueId
       ? await db
-          .select({
-            companyId: issuesTable.companyId,
-            projectId: issuesTable.projectId,
-            executionPolicy: issuesTable.executionPolicy,
-            projectExecutionWorkspacePolicy: projectsTable.executionWorkspacePolicy,
-          })
-          .from(issuesTable)
-          .leftJoin(projectsTable, and(eq(projectsTable.id, issuesTable.projectId), eq(projectsTable.companyId, issuesTable.companyId)))
-          .where(and(eq(issuesTable.id, runIssueId), eq(issuesTable.companyId, agent.companyId)))
-          .then((rows) => rows[0] ?? null)
+        .select({
+          companyId: issuesTable.companyId,
+          projectId: issuesTable.projectId,
+          executionPolicy: issuesTable.executionPolicy,
+          projectExecutionWorkspacePolicy: projectsTable.executionWorkspacePolicy,
+        })
+        .from(issuesTable)
+        .leftJoin(projectsTable, and(eq(projectsTable.id, issuesTable.projectId), eq(projectsTable.companyId, issuesTable.companyId)))
+        .where(and(eq(issuesTable.id, runIssueId), eq(issuesTable.companyId, agent.companyId)))
+        .then((rows) => rows[0] ?? null)
       : null;
 
     return resolveCoreTrustPreset({
@@ -1065,15 +1065,15 @@ export function agentRoutes(
       agent,
       project: runScopedIssue?.projectId
         ? {
-            companyId: runScopedIssue.companyId,
-            executionWorkspacePolicy: runScopedIssue.projectExecutionWorkspacePolicy,
-          }
+          companyId: runScopedIssue.companyId,
+          executionWorkspacePolicy: runScopedIssue.projectExecutionWorkspacePolicy,
+        }
         : null,
       issue: runScopedIssue
         ? {
-            companyId: runScopedIssue.companyId,
-            executionPolicy: runScopedIssue.executionPolicy,
-          }
+          companyId: runScopedIssue.companyId,
+          executionPolicy: runScopedIssue.executionPolicy,
+        }
         : null,
       run: runExecutionPolicy ? { companyId: agent.companyId, executionPolicy: runExecutionPolicy } : null,
     });
@@ -2408,10 +2408,10 @@ export function agentRoutes(
             const missingBindings =
               typeof secretsSvc.collectMissingRuntimeBindings === "function"
                 ? await secretsSvc.collectMissingRuntimeBindings(
-                    companyId,
-                    environmentEnv,
-                    environmentSecretContext,
-                  )
+                  companyId,
+                  environmentEnv,
+                  environmentSecretContext,
+                )
                 : [];
             const missingKeys = new Set(missingBindings.map((binding) => binding.envKey));
             if (missingKeys.size > 0) {
@@ -2549,7 +2549,7 @@ export function agentRoutes(
       const startedSessionId = result.session.sessionId;
       adapterLoginAbortControllers.set(startedSessionId, controller);
       void result.completed
-        .catch(() => {})
+        .catch(() => { })
         .finally(() => {
           adapterLoginAbortControllers.delete(startedSessionId);
         });
@@ -2709,18 +2709,18 @@ export function agentRoutes(
       };
       const snapshot = adapter?.syncSkills
         ? await adapter.syncSkills({
+          agentId: updated.id,
+          companyId: updated.companyId,
+          adapterType: updated.adapterType,
+          config: runtimeSkillConfig,
+        }, desiredSkills)
+        : adapter?.listSkills
+          ? await adapter.listSkills({
             agentId: updated.id,
             companyId: updated.companyId,
             adapterType: updated.adapterType,
             config: runtimeSkillConfig,
-          }, desiredSkills)
-        : adapter?.listSkills
-          ? await adapter.listSkills({
-              agentId: updated.id,
-              companyId: updated.companyId,
-              adapterType: updated.adapterType,
-              config: runtimeSkillConfig,
-            })
+          })
           : buildUnsupportedSkillSnapshot(updated.adapterType, desiredSkillEntries);
 
       await logActivity(db, {
@@ -2925,8 +2925,8 @@ export function agentRoutes(
     const eligibleRows = !isWorktreeRuntime
       ? rows
       : worktreeActivation.armed
-      ? rows.filter((issue) => new Date(issue.createdAt) >= new Date(worktreeActivation.cutoff))
-      : [];
+        ? rows.filter((issue) => new Date(issue.createdAt) >= new Date(worktreeActivation.cutoff))
+        : [];
     const issueIds = eligibleRows.map((issue) => issue.id);
     const [dependencyReadiness, recoveryActionByIssue] = await Promise.all([
       issuesSvc.listDependencyReadiness(req.actor.companyId, issueIds),
@@ -3298,9 +3298,9 @@ export function agentRoutes(
         desiredSkills: desiredSkillAssignment.desiredSkills,
       },
     });
-    const telemetryClient = getTelemetryClient();
-    if (telemetryClient) {
-      trackAgentCreated(telemetryClient, { agentRole: agent.role, agentId: agent.id });
+    const ConsumptionClient = getConsumptionClient();
+    if (ConsumptionClient) {
+      trackAgentCreated(ConsumptionClient, { agentRole: agent.role, agentId: agent.id });
     }
 
     await applyDefaultAgentTaskAssignGrant(
@@ -3441,9 +3441,9 @@ export function agentRoutes(
         desiredSkills: desiredSkillAssignment.desiredSkills,
       },
     });
-    const telemetryClient = getTelemetryClient();
-    if (telemetryClient) {
-      trackAgentCreated(telemetryClient, { agentRole: agent.role, agentId: agent.id });
+    const ConsumptionClient = getConsumptionClient();
+    if (ConsumptionClient) {
+      trackAgentCreated(ConsumptionClient, { agentRole: agent.role, agentId: agent.id });
     }
 
     await applyDefaultAgentTaskAssignGrant(

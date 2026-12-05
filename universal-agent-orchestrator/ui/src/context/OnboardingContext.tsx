@@ -1,5 +1,4 @@
 import React, { createContext, useContext, useState, useEffect } from 'react';
-
 type Project = { id: string; name: string; totalTokens?: number; totalPromptTokens?: number; totalCompletionTokens?: number };
 type Mission = { id: string; projectId: string; description: string };
 export type Plan = { requiredCapabilities: string[]; tasks: any[]; goalId?: string; agents?: any[]; analysis?: any };

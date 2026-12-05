@@ -292,7 +292,7 @@ export default function Dashboard() {
                     {projScale.scaleTier}
                   </span>
                 </div>
-                
+
                 <div className="flex items-baseline gap-2">
                   <p className="text-4xl font-bold text-foreground font-mono">
                     {projScale.compact}
@@ -495,7 +495,7 @@ export default function Dashboard() {
                   </div>
                   <div>
                     <div className="flex items-center gap-2">
-                      <h2 className="text-lg font-bold text-foreground">Token Consumption Telemetry</h2>
+                      <h2 className="text-lg font-bold text-foreground">Token Consumption</h2>
                       <span className="flex items-center gap-1 text-[10px] uppercase font-bold text-emerald-500 bg-emerald-500/10 border border-emerald-500/20 px-2 py-0.5 rounded-full">
                         <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 animate-pulse"></span>
                         Real Time
@@ -518,33 +518,29 @@ export default function Dashboard() {
               <div className="flex items-center gap-2 mt-4 pt-4 border-t border-border/60">
                 <button
                   onClick={() => setActiveTokenScope('project')}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                    activeTokenScope === 'project'
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTokenScope === 'project'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
+                    }`}
                 >
                   <span>Active Project ({project?.name || 'Current'})</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
-                    activeTokenScope === 'project' ? 'bg-primary-foreground/20 text-white' : 'bg-background text-foreground'
-                  }`}>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${activeTokenScope === 'project' ? 'bg-primary-foreground/20 text-white' : 'bg-background text-foreground'
+                    }`}>
                     {formatTokenScale(tokenStats?.totalTokens ?? 0).compact}
                   </span>
                 </button>
 
                 <button
                   onClick={() => setActiveTokenScope('system')}
-                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${
-                    activeTokenScope === 'system'
+                  className={`flex items-center gap-2 px-3 py-1.5 rounded-lg text-xs font-semibold transition-all ${activeTokenScope === 'system'
                       ? 'bg-primary text-primary-foreground shadow-sm'
                       : 'bg-muted/40 text-muted-foreground hover:bg-muted hover:text-foreground'
-                  }`}
+                    }`}
                 >
                   <Layers className="w-3.5 h-3.5" />
                   <span>Entire Platform (All Projects)</span>
-                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${
-                    activeTokenScope === 'system' ? 'bg-primary-foreground/20 text-white' : 'bg-background text-foreground'
-                  }`}>
+                  <span className={`px-1.5 py-0.2 rounded text-[10px] font-mono ${activeTokenScope === 'system' ? 'bg-primary-foreground/20 text-white' : 'bg-background text-foreground'
+                    }`}>
                     {formatTokenScale(systemStats?.totalTokens ?? 0).compact}
                   </span>
                 </button>
@@ -568,13 +564,12 @@ export default function Dashboard() {
               return (
                 <div className="p-6 overflow-y-auto space-y-6 flex-1">
                   {/* Scale Level Indicator Banner */}
-                  <div className={`p-4 rounded-xl border flex items-center justify-between ${
-                    isMillion
+                  <div className={`p-4 rounded-xl border flex items-center justify-between ${isMillion
                       ? 'bg-amber-500/10 border-amber-500/30 text-amber-500'
                       : isThousand
-                      ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
-                      : 'bg-blue-500/10 border-blue-500/30 text-blue-500'
-                  }`}>
+                        ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-600 dark:text-emerald-400'
+                        : 'bg-blue-500/10 border-blue-500/30 text-blue-500'
+                    }`}>
                     <div className="flex items-center gap-3">
                       <div className="w-8 h-8 rounded-lg bg-background/80 flex items-center justify-center font-bold font-mono text-sm shadow-sm">
                         {isMillion ? 'M' : isThousand ? 'K' : '#'}
@@ -592,8 +587,8 @@ export default function Dashboard() {
                           {isMillion
                             ? `This ${activeTokenScope === 'project' ? 'project' : 'system'} is in the Millions (${totalScale.compact}). High-throughput execution tier.`
                             : isThousand
-                            ? `Currently consuming at the Thousands level (${totalScale.compact}). Will scale to Millions (M-Scale) automatically at 1,000,000 tokens.`
-                            : `Initial token tier (${totalScale.compact}). Displays exact count until 1,000 tokens are reached.`}
+                              ? `Currently consuming at the Thousands level (${totalScale.compact}). Will scale to Millions (M-Scale) automatically at 1,000,000 tokens.`
+                              : `Initial token tier (${totalScale.compact}). Displays exact count until 1,000 tokens are reached.`}
                         </p>
                       </div>
                     </div>
@@ -665,7 +660,7 @@ export default function Dashboard() {
                         Object.entries(currentData.byOperation).map(([op, data]: [string, any]) => {
                           const opTotal = currentData.totalTokens || 1;
                           const percent = Math.min(100, Math.round(((data.totalTokens || 0) / opTotal) * 100));
-                          
+
                           let label = op;
                           let barColor = "bg-primary";
                           let badgeTag = "Orchestration";
